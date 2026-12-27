@@ -11,7 +11,7 @@ const filters={
  'десерт':(n,c)=>/десерт|пахлава|сладост/.test(c),
  'курица':n=>/кури|чикен|цыпл/.test(n),'говядина':n=>/говядин|биф/.test(n),
  'конина':n=>/конин/.test(n),'рыба':n=>/рыб|лосос|сазан|семг|осетр/.test(n),
- 'салат':(n,c)=>/салат/.test(n+' '+c),'суп':(n,c)=>/суп/.test(c+' '+n),
+ 'салат':(n,c)=>/салат/.test(n+' '+c),'суп':(n,c)=>/суп/.test(c+' '+n)&&!/гренки к/.test(n),
  'чай':n=>/(^| )чай(?: |$)/.test(n),'рис':n=>/(^| )рис(?:ом| |$)/.test(n),
  'торт':n=>/торт(?!иль)/.test(n),'вафли':n=>/вафл/.test(n),
  'пицца':n=>/пицц/.test(n),'картофель фри':n=>/картофель фри/.test(n)
@@ -34,6 +34,7 @@ function eligible(i,f){
    return true
  }
  if(disputed(i))return false
+ if(!f.kids&&!f.style&&cover(i)>1)return cover(i)<=(f.people||1)&&!(/завтрак/.test(n))
  if(f.kids)return !/барни/.test(n)
  if(f.style==='breakfast')return /завтрак|брекфест/.test(c)
  if(f.style==='sweet')return filters.десерт(n,c)
@@ -43,13 +44,14 @@ function eligible(i,f){
  if(f.style==='kazakh')return /бешбармак|куырдак|конин|казы|ет береке|манты/.test(n)
  if(f.style==='uzbek')return /плов|манты|лагман|казан кебаб/.test(n)
  if(f.style==='turkish')return /дурум|донер|пиде|кебаб/.test(n)
+ if(f.spice===true&&/суп|мангал|горяч|боулы|азия|бургер|воккер|дурум|паста/.test(c))return true
  if(/детск|сладк|гарнир|соус|напит|салат|хлеб|закуск|выпечк|на компанию|десерт|снек|суп|спешл|мангал|роллы|комбо|завтрак/.test(c))return false
  return /горячие блюда|основные|кебаб|дурум|бургер|лагман|паста|чикен|воккер|боулы|японская|пицц|азия|пиде/.test(c)&&(!i.weight_g||i.weight_g>=230)&&i.price_kzt>=1000
 }
 function rank(i,f){
  const {n,c}=feature.get(i.id)
  const favorites=['MK068','MK063','MK023','MK018','MK302','MK545','MK546','MK118','MK445','MK059','MK300','MK447','MK103','MK297','MK044','MK075']
- return (f.dish&&n===f.dish?80:0)+(favorites.includes(i.id)?20:0)+(i.weight_g>=300?4:0)
+ return (f.dish&&n===f.dish?80:0)+(favorites.includes(i.id)?(f.dish||f.style?20:1):0)+(i.weight_g>=300?4:0)
    +(i.spiciness_note&&f.spice===false?-6:0)+(f.style==='hearty'?(i.weight_g||0)/80:0)
    +(/салат|суп/.test(c)&&!f.dish?-4:0)-(disputed(i)?8:0)-(i.price_kzt/2400)
 }
@@ -59,15 +61,22 @@ function pack(list,f,count,limit){
  const sorted=list.map(i=>({i,score:rank(i,f)})).sort((a,b)=>b.score-a.score)
  let best
  const cheapest=sorted.toSorted((a,b)=>a.i.price_kzt-b.i.price_kzt)[0]
- const pool=[...new Set([...sorted.slice(0,18),cheapest])]
+ const pool=[...new Set([...sorted.slice(0,18),...sorted.filter(a=>cover(a.i)>1),cheapest])]
  function test(parts){
    const rows=merge(parts.map(({i,q})=>({id:i.id,q})))
    const sum=value(rows)
    if(sum>limit)return
-   const score=parts.reduce((s,p)=>s+p.score*p.q,0)/count+rows.length*10+(limit<Infinity?sum/limit:0)
+   const general=!f.style&&!f.dish
+   const shared=parts.some(p=>cover(p.i)>1)
+   const target=Number.isFinite(limit)?Math.min(limit*.8,4500*count):3200*count
+   const fit=general?12*Math.min(sum/target,target/sum):0
+   const variety=new Set(parts.map(p=>feature.get(p.i.id).c)).size
+   const sharing=shared&&general?(parts.some(p=>cover(p.i)===count)?29:count<=4?19:10):0
+   const score=fit+sharing+(general?variety*2:0)+parts.reduce((s,p)=>s+p.score*p.q,0)/count+rows.length*10+(limit<Infinity?sum/limit:0)
    if(!best||best.score<score)best={rows,score}
  }
  for(const a of pool){
+   if(!f.dish&&count%cover(a.i))continue
    test([{...a,q:f.qty?count:Math.ceil(count/cover(a.i))}])
    if(count<2||f.qty||f.dish&&f.dish!=='десерт'||cover(a.i)!==1)continue
    for(const b of pool){
@@ -89,7 +98,8 @@ export function recommend(f,now,start){
  for(let shop=0;shop<names.length;shop++){
    if(f.shop!=null&&f.shop!==shop)continue
    if(!f.dish&&prefs.length&&!prefs.includes(shop)&&f.shop==null)continue
-   const pool=menu.filter(i=>feature.get(i.id).shop===shop&&eligible(i,f))
+   let pool=menu.filter(i=>feature.get(i.id).shop===shop&&eligible(i,f))
+   if(f.dish&&pool.some(i=>feature.get(i.id).n===f.dish))pool=pool.filter(i=>feature.get(i.id).n===f.dish)
    if(!pool.length)continue
    found=true
    const slot=nextSlot([shop],start,f.mode)
@@ -108,7 +118,8 @@ export function recommend(f,now,start){
    }
    const rows=merge([...adults.rows,...children.rows])
    const ix=prefs.indexOf(shop)
-   const score=adults.score+(ix>=0?50-ix*12:0)-Math.max(0,slot-start)/5
+   const recent=f.recent?.includes(shop)?38:0
+   const score=adults.score-recent+(ix>=0?50-ix*12:0)-Math.max(0,slot-start)/5
    opts.push({rows,score,shop,slot})
  }
  opts.sort((a,b)=>b.score-a.score)

@@ -109,7 +109,8 @@ function context(){
   if(p.people)add('group',p.people+L(' чел.',' адам'))
   if(p.budget!=null)add('wallet',L('До ','')+money(p.budget)+L('',' дейін'))
   if(p.spice!=null)add('',p.spice?L('Острое','Ащы'):L('Без острого','Ащы емес'))
-  if(p.avoid?.length)add('',L('Исключить · ','Қоспау · ')+p.avoid.join(', '))
+  const exclusions={rice:['рис','күріш'],milk:['молоко','сүт'],onion:['лук','пияз'],nuts:['орехи','жаңғақ'],meat:['мясо','ет'],egg:['яйца','жұмыртқа'],gluten:['глютен','глютен'],fish:['рыба','балық'],chicken:['курица','тауық'],pork:['свинина','шошқа еті'],beef:['говядина','сиыр еті']}
+  if(p.avoid?.length)add('',L('Исключить · ','Қоспау · ')+p.avoid.map(k=>exclusions[k]?L(...exclusions[k]):k).join(', '))
   if(!rail.childElementCount)add('spark',L('AI-гид MK Family','MK Family AI гиді'))
  }
  bar.append(rail,button(L('Заново','Қайта'),()=>say(L('Новый заказ','Жаңа тапсырыс'),'',true),'more','new'))
@@ -131,7 +132,7 @@ function cards(reply){
     const i=db.byId.get(id)
     if(i.shop!==shopId)continue
     const item=button((q>1?q+' × ':'')+i.name,()=>details(i),'dish')
-    if(i.portion)item.append(el('small','',i.portion))
+    item.append(el('small','',[i.portion,i.spiciness==='острое'?K('Острое','Ащы'):K('Неострое','Ащы емес')].filter(Boolean).join(' · ')))
     card.append(row(item,el('b','',money(i.price*q))))
    }
   }

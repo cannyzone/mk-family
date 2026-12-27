@@ -35,6 +35,10 @@ export function turn(f,raw,now=new Date(),understood=null){
  const event={}
  const out=(msg,buttons=[],step=f.step,other={})=>{
    f.step=step
+   if(other.cards?.length===2&&!f.dish){
+    buttons.push(L('Другие рестораны','Басқа мейрамханалар'))
+    if(f.spice==null)buttons.push(L('Без острого','Ащы емес'),L('Острое','Ащы'))
+   }
    const {people,budget,spice,avoid}=f
    return {msg,buttons,lang:f.lang,step,cart:summary(f),preferences:{people,budget,spice,avoid},event,...other}
  }
@@ -66,6 +70,7 @@ export function turn(f,raw,now=new Date(),understood=null){
   return msg
  }
  function propose(rows,prefix='',expensive=false,alternate=[],compare=false){
+  f.compare=compare&&!!alternate.length
   f.offer=rows; f.alternate=alternate; f.pendingAdd=!!f.cart.length
   const all=merge([...f.cart,...rows])
   const over=f.budget!=null&&value(all)>f.budget
@@ -139,13 +144,76 @@ export function turn(f,raw,now=new Date(),understood=null){
  }
  if(f.hold)return out(L('Ждём проверки оператора. Можно начать новый заказ.','Оператордың жауабын күтеміз.'),[L('Новый заказ','Жаңа тапсырыс')])
  if(/^(привет|салем|здравствуйте|салеметсиз бе|добрый день|hi|hello|старт|добрый вечер)$/.test(s))return hello()
- if(/^(показать меню|меню|мазир|мазирди корсету|какие рестораны|мейрамханалар)$/.test(s))return out(L('Выберите ресторан или напишите, что хочется.','Мейрамхананы таңдаңыз немесе қалауыңызды жазыңыз.'),names,'browse')
+ if(/^(что (?:у вас )?есть в меню|что у вас есть|что в меню|какое меню|покажи меню|показать меню|меню|мазир|мазирди корсету|какие рестораны|мейрамханалар)$/.test(s))return out(L('Выберите ресторан или напишите, что хочется.','Мейрамхананы таңдаңыз немесе қалауыңызды жазыңыз.'),names,'browse')
  if(/^как работает|часы работы|когда открыт|до скольки|кашан ашык/.test(s)||p.shop!=null&&/открыт|работа|жумыс/.test(s)){
    const list=p.shop==null?shops:[shops[p.shop]]
    return out(list.map(r=>r.name+' · '+r.branches.map(b=>b.opens+'–'+b.closes+(r.branches.length>1?' '+b.address:'')).join(', ')).join('\n')+L('\nДоставка 10:00–24:00','\nЖеткізу 10:00–24:00'))
  }
  if(/(?:сколько стоит|условия|цена|стоимость|почем|канша|бесплатн|тегин).*достав|доставк[аи] (?:сколько|платная|бесплатн)|жеткизу канша/.test(s)&&!p.dish)return out(L('Доставка с 10:00 до 24:00, минимум 60 минут. По городу бесплатно от 7 000 ₸, за городом от 15 000 ₸ для каждого ресторана. Иначе от 600 ₸, точнее скажет оператор.','Жеткізу 10:00–24:00, кемінде 60 минут. Әр мейрамхана үшін қала ішінде 7 000 ₸, қала сыртында 15 000 ₸ бастап тегін. Қалған жағдайда кемінде 600 ₸, оператор нақтылайды.'))
  if(f.step==='done'){reset()}
+// Read-only catalogue questions are independent of the size and budget of a previous order.
+ if(f.mildOption){if(yes&&!p.dish)p.spice=false;delete f.mildOption}
+ if(f.step==='offer'&&f.offer.length&&/состав|из чего|что (?:там|внутри|входит)|курамы/.test(s)&&!p.dish){
+  const rows=/втор|екинши/.test(s)&&f.alternate?.length?f.alternate:f.offer
+  const note=rows.map(r=>{const i=byId.get(r.id);return i.name+' · '+(!disputed(i)&&(i.description||i.composition)||L('Состав уточнит оператор','Құрамын оператор нақтылайды'))}).join('\n')
+  return propose(f.offer,note+'\n',false,f.alternate,f.compare)
+ }
+ let cheaperLimit
+ if(f.step==='offer'&&f.offer.length&&/дешевле|подешев|экономнее|слишком дорого|^дорого$|арзанырак/.test(s)&&p.budget==null){
+  const cap=value(f.cart)+Math.min(value(f.offer),f.compare&&f.alternate?.length?value(f.alternate):Infinity)-1
+  if(cap>0)cheaperLimit=Math.min(f.budget??Infinity,cap)-value(f.cart)
+ }
+ const selected=f.step==='browse'&&f.lookup?.find((x,j)=>norm(x.label)===s||String(j+1)===s)
+ if(selected){
+  const i=byId.get(selected.id)
+  delete f.lookup
+  return propose([{id:i.id,q:1}],L('Одна порция из меню.\n','Мәзірден бір порция.\n'))
+ }
+ if(/^(?:а )?(?:ты кто|кто ты|что (?:ты )?умеешь|помощь|сен кимсин|не истей аласын|как тебя зовут)$/.test(s)){
+  const intro=L('Я AI-гид MK Family. Знаю меню 8 ресторанов Актобе. Могу сравнить цены, подобрать еду и собрать заказ. Спросите, например, «Есть наггетсы?»','Мен MK Family AI гидімін. Ақтөбедегі 8 мейрамхананың мәзірінен тағам таңдап, бағаларын салыстырып, тапсырыс жинаймын.')
+  if(f.step==='offer'&&f.offer.length)return propose(f.offer,intro+'\n',false,f.alternate,!!f.compare)
+  return out(intro,[L('Меню','Мәзір'),L('Подбери обед','Түскі ас керек')])
+ }
+ delete f.lookup
+ const more=/другие места|из других|что нибудь другое|еще что то|другой ресторан|друг(?:ие|ой|ую|ая|их|ого) (?:ресторан|заведени|кафе|кухн|блюд|вариант[ыа])|еще (?:вариант[ыа]|что|предлож)|что еще|другое$|не (?:хочу )?эти|надоел|баска (?:жер|мейрамхана|тагам)|тагы не|^(?:еще|ещё|другие|не нравится|не то|давай другое|больше вариантов|покажи еще)$/.test(s)
+ const askMenu=/^(?:а |у вас |а у вас )?(?:есть(?: ли)? |что есть |какие (?:у вас )?есть |какие |почем |сколько стоит|цена |покажи |найди |что (?:у вас )?из )|(?: есть| бар ма| канша турады)$/.test(s)
+ const vague=/какие есть просто|что есть просто|что есть на|какие есть варианты|покажи варианты|покажи еще|какие рестораны|что есть в меню|^(?:что|какие) есть$/.test(s)
+ if(askMenu&&!more&&!vague&&!p.mode&&!p.zone&&!p.people&&!p.qty&&!p.allergy&&!/достав|жеткиз/.test(s)&&!parseParts(raw).length){
+  const term=s.replace(/(?:^| )(?:что|у|вас|ли|какие|есть|а|из|мне|найди|покажи|цена|стоит|стоят|сколько|почем|бар|ма|меню|в|канша|турады)(?= |$)/g,' ').trim().replace(/ +/g,' ')
+  const category=/мяс/.test(term)?'мяс':/выпеч/.test(term)?'выпеч':/завтрак/.test(term)?'завтрак':null
+  const variantRx=variant(p)
+  const tokens=term.split(' ').filter(w=>w.length>=3)
+  const close=(a,b)=>a===b||a.length>=5&&Math.abs(a.length-b.length)<=1&&[...a].some((_,k)=>a.slice(0,k)===b.slice(0,k)&&(a.slice(k+1)===b.slice(k+1)||a.slice(k+1)===b.slice(k)||a.slice(k)===b.slice(k+1)))
+  let list=menu.filter(i=>{
+   const {shop,n,c}=feature.get(i.id)
+   if(p.shop!=null&&shop!==p.shop||p.budget!=null&&i.price_kzt>p.budget||!allowed(i,{avoid:[...f.avoid,...p.avoid],spice:p.spice}))return false
+   if(p.dish)return matches(i,p.dish)&&(!variantRx||variantRx.test(n))
+   return category?(n+' '+c).includes(category):tokens.length&&tokens.every(w=>(n+' '+c).split(' ').some(t=>close(w,t)))
+  })
+  if(list.length){
+   const quality=i=>(feature.get(i.id).n===p.dish?0:1)
+   list.sort((a,b)=>quality(a)-quality(b)||a.price_kzt-b.price_kzt)
+   const main=list.filter(i=>quality(i)===0)
+   if(main.length&&['наггетсы','фри','борщ','латте','капучино'].includes(p.dish))list=main
+   const shown=list.slice(0,6)
+   const live=i=>available(feature.get(i.id).shop,min)&&available(feature.get(i.id).shop,earliest,f.mode)
+   const text=shown.map(i=>i.restaurant+' · '+showLines([{id:i.id,q:1}])+(!live(i)?L(' · позже',' · кейін'):'')+(f.spice!=null&&!allowed(i,{spice:f.spice})?L(' · другая острота',' · ащылығы басқа'):'')).join('\n')
+   f.lookup=shown.filter(i=>live(i)&&allowed(i,f)).map((i,j)=>({label:(j+1)+'. '+i.name+' · '+i.restaurant,id:i.id}))
+   f.offer=[];f.alternate=[];delete f.dish;delete f.qty;delete f.variantSource;delete f.grams
+   event.hit=p.dish||shown[0].category
+   const note=f.spice!=null&&shown.every(i=>!allowed(i,{spice:f.spice}))?L('\nПод прежнее условие по остроте не подходят. Снять его?','\nАщылығы сәйкес емес. Шектеуді алып тастайын ба?'):''
+   if(note)f.relax=raw
+   return out(L('В меню найдено: ','Мәзірден табылды: ')+list.length+(list.length>6?L(' · показываю 6',' · 6 нұсқа'):'')+'\n'+text+note,note?[L('Любая острота','Ащылығы маңызды емес')]:f.lookup.map(x=>x.label),'browse')
+  }
+  if(term&&!p.style&&p.shop==null&&!p.generic&&p.spice==null){
+   event.miss=p.dish||'Нет в меню'
+   f.offer=[];f.alternate=[]
+   return out(L('Точного совпадения нет в меню с этими условиями. Можете уточнить название или открыть меню.','Мәзірде осы шарттарға сай тағам табылмады. Атауын нақтылаңыз.'),[L('Меню','Мәзір')],'browse')
+  }
+ }
+ if(/^(любая острота|ащылыгы манызды емес)$/.test(s)&&f.relax){
+  const query=f.relax;delete f.relax;delete f.spice;return turn(f,query,now)
+ }
  const addr=addresses.find(a=>norm(a)===s)
  if(addr){f.address=addr;return checkout()}
  if(f.step==='branch'&&/52|67/.test(s)){f.branch=s.includes('52')?1:0;return checkout()}
@@ -217,12 +285,20 @@ export function turn(f,raw,now=new Date(),understood=null){
    const rows=merge([...keep,...(options[0]?.rows||[])])
    return propose(rows,missing?L('Обновил набор.\n','Сәйкес келмейтін тағамдарды ауыстырдым.\n'):L('По описанию этот набор подходит.\n','Сипаттама бойынша бұл нұсқа жарайды.\n'))
  }
- if(f.step==='offer'&&/^(первый вариант|первый|биринши нуска|биринши|1)$/.test(s)&&f.offer.length)return propose(f.offer,'',false,f.alternate)
- if(f.step==='offer'&&/другой вариант|баска нуска|еще вариант|другое$|^(второй вариант|второй|екинши нуска|екинши|2)$/.test(s)&&f.alternate?.length)return propose(f.alternate,'',false,f.offer)
- if(f.step==='offer'&&no&&!p.dish&&p.spice==null){
-   f.offer=[];delete f.dish;delete f.qty;delete f.shop;delete f.style;delete f.variantSource;delete f.grams
-   return out(L('Хорошо. Какие пожелания учесть?','Жақсы. Қандай қалауыңыз бар?'),[],'start')
+ const rotate=more||f.step==='offer'&&no&&!p.dish&&p.spice==null&&!p.avoid.length||f.step==='offer'&&/^(покажи варианты|какие есть просто)$/.test(s)
+ if(rotate){
+  const seen=[...f.offer,...(f.alternate||[])]
+  f.recent=[...new Set([...basketShops(seen),...(f.recent||[])])].slice(0,6)
+  f.skipIds=[...new Set([...seen.map(r=>r.id),...(f.skipIds||[])])].slice(0,24)
+  f.offer=[];f.alternate=[]
+  if(p.shop==null)delete f.shop
+  if(no&&!p.dish||/другую кухн|другие блюда/.test(s)){delete f.dish;delete f.style;delete f.qty;delete f.variantSource;delete f.grams}
+ }else if(p.people!=null||p.budget!=null||p.spice!=null||p.style||p.dish||p.shop!=null){
+  delete f.skipIds;delete f.recent
  }
+ if(f.step==='offer'&&/^(первый вариант|первый|биринши нуска|биринши|1)$/.test(s)&&f.offer.length)return propose(f.offer,'',false,f.alternate)
+ if(!rotate&&f.step==='offer'&&/другой вариант|баска нуска|еще вариант|другое$|^(второй вариант|второй|екинши нуска|екинши|2)$/.test(s)&&f.alternate?.length)return propose(f.alternate,'',false,f.offer)
+
  if(f.offer.length&&(yes||hasCheckout||/^(оформить|расимдеу|добавить в корзину|берем|заказать)$/.test(s))&&!p.dish&&p.spice==null&&!p.avoid.length&&p.budget==null&&!p.people){
    if(f.over&&!yes)return out(L('Сумма выше бюджета. Согласны на превышение?','Сома бюджеттен жоғары. Келісесіз бе?'),[L('Согласен на превышение','Артық сомаға келісемін'),L('Нет','Жоқ')],'offer')
    f.cart=merge([...f.cart,...f.offer]);f.offer=[];f.alternate=[]
@@ -239,9 +315,9 @@ export function turn(f,raw,now=new Date(),understood=null){
   f.cart=f.cart.filter(r=>allowed(byId.get(r.id),f)); f.offer=[]
   return out(L('Убрал неподходящие позиции. Что подобрать взамен?','Сәйкес келмейтін тағамдарды алып тастадым. Орнына не таңдаймыз?'),[],'cart')
  }
- if((p.spice!=null||p.avoid.length)&&!p.dish&&!p.people&&f.offer.length&&f.offer.every(r=>allowed(byId.get(r.id),f)))return propose(f.offer,L('Этот вариант подходит по отметкам меню.\n','Мәзір белгілері бойынша сәйкес.\n'),false,f.alternate)
+ if((p.spice!=null||p.avoid.length)&&!p.dish&&!p.people&&p.budget==null&&!p.style&&p.shop==null&&f.offer.length&&[...f.offer,...(f.alternate||[])].every(r=>allowed(byId.get(r.id),f)))return propose(f.offer,L('Этот вариант подходит по отметкам меню.\n','Мәзір белгілері бойынша сәйкес.\n'),false,f.alternate,f.compare)
  if(p.people===0||p.qty===0)return out(L('Укажите хотя бы одного гостя.','Адам санын нақтылаңыз.'),[],'people')
- if(p.people!=null)f.people=p.people
+ if(p.people!=null){f.people=p.people;if(!p.childCount)delete f.childCount;if(!p.qty)delete f.qty}
  if(p.childCount)f.childCount=p.childCount
  if(p.budget!=null)f.budget=p.budget*(p.perHead?f.people||1:1)
  if(/без лимита|шектеусиз|бюджет не важен|любой бюджет|без ограничений/.test(s)){delete f.budget;f.noLimit=true}
@@ -264,8 +340,8 @@ export function turn(f,raw,now=new Date(),understood=null){
    return out(prefix+L('Уточните другую кухню.','Басқа асхананы таңдаңыз.'),names.filter((_,j)=>available(j,min)&&available(j,earliest)).slice(0,3),'start')
  }
  if(f.cart.length&&!p.dish&&p.spice!=null&&f.cart.every(r=>allowed(byId.get(r.id),f)))return checkout(warn(f.cart)+'\n')
- const openChoice=/какие есть|что есть|любые|покажи варианты|просто предложи|на твой вкус|без разницы|все равно|не важно|бари бир|кандай бар/.test(s)
- const known=p.dish||p.style||p.shop!=null||p.generic||p.people!=null||p.budget!=null||p.spice!=null||p.avoid.length||p.kids||hasCheckout||openChoice||/без лимита|шектеусиз|любой бюджет|жарайды/.test(s)
+ const openChoice=rotate||/какие есть|что есть|любые|покажи варианты|просто предложи|на твой вкус|без разницы|все равно|не важно|бари бир|кандай бар/.test(s)
+ const known=cheaperLimit!=null||p.dish||p.style||p.shop!=null||p.generic||p.people!=null||p.budget!=null||p.spice!=null||p.avoid.length||p.kids||hasCheckout||openChoice||/без лимита|шектеусиз|любой бюджет|жарайды/.test(s)
  if(!known){
    if(f.cart.length&&yes)return checkout()
    event.miss='Не распознано'
@@ -278,9 +354,7 @@ export function turn(f,raw,now=new Date(),understood=null){
   if(!f.people)return wish()
   if(f.budget==null&&!f.noLimit)return budget()
  }
- if(!f.dish&&f.budget!=null&&f.people&&!f.style&&f.spice===undefined&&f.step!=='spice'&&!openChoice&&!f.kids&&!f.avoid.length&&f.budget>=1000*f.people){
-   return out(L('Острое или неострое?','Ащы тағам бола ма?'),[L('Без острого','Ащы емес'),L('Острое','Ащы')],'spice')
- }
+
  const start=f.slot!=null?Math.max(earliest,f.slot-today*1440):earliest
  const q={...f,scheduled:f.slot!=null&&f.slot-today*1440>=earliest,variant:f.variantSource?new RegExp(f.variantSource):null,flex:false,budget:f.budget==null?undefined:Math.max(0,f.budget-value(f.cart)),people:f.cart.length&&p.dish&&!p.people?1:f.people}
  event.hit=f.dish||hints[f.style]||'Подбор по бюджету'
@@ -300,12 +374,27 @@ export function turn(f,raw,now=new Date(),understood=null){
   }
   return propose(merge(rows),msg)
  }
+ if(cheaperLimit!=null)q.budget=cheaperLimit
  const result=recommend(q,min,start)
+ if(cheaperLimit!=null&&!result.opts.length)return propose(f.offer,L('Дешевле с этими условиями не нашёл. Сохранил прежний вариант.\n','Арзанырақ нұсқа табылмады. Алдыңғы нұсқаны сақтадым.\n'),false,f.alternate,f.compare)
+ if(rotate&&!result.opts.length&&f.skipIds?.length){
+  delete f.skipIds;delete f.recent
+  return out(L('Других подходящих наборов сейчас нет. Можно поменять бюджет или кухню.','Басқа нұсқа табылмады. Бюджетті не асхананы өзгертіңіз.'),[L('Покажи варианты','Мәзір')],'browse')
+ }
  if(result.opts.length){
    const best=result.opts[0]
-   const next=result.opts[1]?.rows
+   const mild=option=>option.rows.every(r=>byId.get(r.id).spiciness!=='острое')
+   const other=f.spice==null&&!f.style&&!f.dish&&!mild(best)?result.opts.slice(1).find(mild):null
+   const next=(other||result.opts[1])?.rows
    const pre=f.slot!=null&&f.slot-today*1440<earliest?L('Нужно минимум 60 минут. Ближайшее время — ','Кемінде 60 минут қажет. Ең ерте уақыт — ')+stamp(start)+'.\n':''
    return propose(best.rows,pre,false,next,!f.dish&&!f.cart.length&&!!f.people&&!!next)
+ }
+ if(result.expensive.length&&!f.dish&&f.spice===true&&f.budget!=null){
+  const cheaper=recommend({...q,spice:false,skipIds:[]},min,start).opts[0]
+  if(cheaper){
+   f.mildOption=true
+   return out(L('Острые блюда на всех не помещаются в бюджет. Самый доступный острый набор стоит ','Барлығына ащы тағам бюджеттен асады. Ең арзаны ')+money(value(result.expensive[0].rows)+value(f.cart))+L('. Без острого есть набор за ','. Ащы емес нұсқа ')+money(value(cheaper.rows)+value(f.cart))+L('. Показать?','. Көрсетейін бе?'),[L('Без острого','Ащы емес'),L('Без лимита','Шектеусіз')],'budget')
+  }
  }
  if(result.expensive.length)return propose(result.expensive[0].rows,shortage,true)
  if(result.blocked.length){

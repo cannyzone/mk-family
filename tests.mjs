@@ -13,9 +13,9 @@ test('Контекст количества, бюджета и свободно�
  const f=empty(),say=t=>turn(f,t,at())
  assert.equal(say('на компанию что предложишь?').step,'people')
  assert.equal(say('на 4').step,'budget');assert.equal(f.people,4);assert.equal(f.slot,undefined)
- assert.equal(say('20к').step,'spice')
+ assert.equal(say('20к').step,'offer')
  const a=say('какие есть просто');assert.equal(a.step,'offer');assert.match(a.msg,/Второй вариант/)
- assert.ok(value(a.offer)<=20000&&value(f.alternate)<=20000);assert.ok(a.offer.length>1)
+ assert.ok(value(a.offer)<=20000&&value(f.alternate)<=20000);assert.equal(a.offer.reduce((n,r)=>n+r.q*cover(byId.get(r.id)),0),4)
  const second=f.alternate;assert.deepEqual(say('второй вариант').offer,second);assert.equal(f.cart.length,0)
 })
 test('Валидация ответа AI не разрешает действия с заказом или подмену цены',()=>{
@@ -32,7 +32,7 @@ test('AI разбирает неизвестный ответ о бюджете,
  for(const text of ['двадцатка','тысяч этак двадцать на всех'])assert.equal(parse(text,'budget').budget,20000)
  const phrase='пара десятков тысяч'
  const intent=await interpreter.interpret(f,phrase);assert.equal(intent.budget,20000)
- assert.equal(turn(f,phrase,at(),intent).step,'spice');assert.equal(f.budget,20000)
+ assert.equal(turn(f,phrase,at(),intent).step,'offer');assert.equal(f.budget,20000)
  assert.equal(await interpreter.interpret(f,'у меня аллергия'),null)
  const failed=createInterpreter(config,async()=>({ok:false,status:429}));assert.equal(await failed.interpret(f,'сюрприз какой-нибудь'),null)
  assert.equal(turn(f,'какие есть просто',at()).step,'offer')
@@ -55,7 +55,7 @@ for(const [q,pattern] of [['Хочу пиццу с ананасами из Sarqy
 test('Уточняем недостающее и сохраняем бюджет',()=>{
  const say=chat()
  assert.equal(say('Что-нибудь до 5000').step,'people')
- assert.equal(say('2').step,'spice')
+ assert.equal(say('2').step,'offer')
  const a=say('без острого')
  assert.ok(value(a.offer)<=5000);assert.ok(a.offer.every(r=>allowed(byId.get(r.id),{spice:false})))
 })
@@ -165,6 +165,8 @@ test('Второй без риса сохраняет пиццу, бюджет �
  say('на компанию что предложишь?');say('на 4');say('20к')
  const reply=say('какие есть просто')
  assert.match(reply.msg,/20.000/);assert.match(reply.msg,/5.000/)
+ // A specific Wok Point basket exercises the substitution independently of ranking.
+ f.alternate=[{id:'MK063',q:2},{id:'MK075',q:2}]
  const pizza=f.alternate.find(r=>byId.get(r.id).name.includes('Маргарита'))
  const a=say('второй, только без риса')
  assert.ok(pizza&&a.offer.some(r=>r.id===pizza.id&&r.q===pizza.q))
@@ -206,4 +208,60 @@ test('Баланс учитывает корзину и минимальную �
  assert.equal(c.balance,state.budget-c.goods-c.fee)
  assert.ok(c.fee>0)
  assert.equal(c.groups.length,2)
+})
+test('Смена остроты и числа гостей не создаёт время',()=>{
+ const f=empty(), say=t=>turn(f,t,at())
+ say('предложи что то');say('4')
+ assert.equal(say('20к').step,'offer')
+ for(const spice of [false,true,false]){
+  const a=say(spice?'остро':'без острого')
+  assert.ok(a.cards.length)
+  for(const c of a.cards)for(const r of c.items)assert.equal(byId.get(r.id).spiciness==='острое',spice)
+ }
+ assert.equal(say('на 5').preferences.people,5)
+ assert.equal(f.slot,undefined)
+ assert.equal(f.budget,20000)
+})
+test('Запрос о наггетсах после острого заказа не подменяется альтернативой',()=>{
+ const say=chat()
+ say('На 5 человек острое до 20к')
+ const a=say('бюджет 10 к')
+ assert.match(a.msg,/Без острого/)
+ const b=say('есть нагетсы')
+ assert.match(b.msg,/1.690/);assert.match(b.msg,/2.190/)
+ assert.match(b.msg,/остроте/);assert.equal(b.cart.goods,0)
+ const c=say(b.buttons[0]);assert.equal(c.buttons.length,2)
+ assert.equal(say(c.buttons[1]).cards[0].min,2190)
+})
+test('Другие заведения, выбор подешевле и контекст',()=>{
+ const say=chat(), first=say('на компанию из 4 до 20000')
+ const restaurants=new Set(first.cards.map(c=>c.groups[0].name))
+ const next=say('другие рестораны')
+ for(const c of next.cards)assert.ok(!restaurants.has(c.groups[0].name))
+ const a=say('подешевле')
+ assert.equal(a.preferences.budget,20000)
+ assert.ok(a.cards.every(c=>c.min<Math.min(...next.cards.map(v=>v.min))))
+ assert.match(say('ты кто').msg,/AI-гид/)
+})
+test('Поиск в меню и опечатки',()=>{
+ for(const [q,r] of [['наггетсы бар ма','Наггетсы'],['что есть из супов','Суп'],['есть чизкеик','Чизкейк'],['сколько стоит борщ','Борщ'],['есть картошка фри','Картофель фри']]){
+  const a=chat()(q);assert.ok(a.msg.includes(r));assert.equal(a.cart.goods,0)
+ }
+})
+test('Проверка подборок для разных размеров групп, цен, часов и остроты',()=>{
+ const seen=new Set()
+ for(const h of ['12:30','19:00','22:15'])for(const n of [1,2,3,4,5,6,12])for(const cost of [2000,3500,5000])for(const spice of ['','без острого','острое']){
+  const a=chat(h)(n+' человек до '+(cost*n)+' тг '+spice)
+  for(const c of a.cards||[]){
+   if(c.balance<0){assert.match(a.msg,/выше бюджета/);continue}
+   assert.equal(c.goods,value(c.items))
+   assert.equal(c.items.reduce((sum,r)=>sum+r.q*cover(byId.get(r.id)),0),n)
+   for(const r of c.items){
+    const i=byId.get(r.id)
+    seen.add(i.restaurant)
+    if(spice)assert.equal(i.spiciness==='острое',spice==='острое')
+   }
+  }
+ }
+ assert.ok(seen.size>=6)
 })

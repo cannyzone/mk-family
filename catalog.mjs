@@ -10,8 +10,8 @@ export const shopIndex=s=>[/таксим|taksim|taks[iı]m/,/вок по[ий]н
 export const feature=new Map(menu.map(i=>[i.id,{n:norm(i.name),c:norm(i.category),all:norm([i.name,i.composition,i.description].join(' ')),shop:names.indexOf(i.restaurant)}]))
 export const disputed=i=>['MK009','MK194'].includes(i.id)
 export function cover(i){
-  if(['MK005','MK054','MK055','MK056','MK457'].includes(i.id))return 2
-  if(i.id==='MK327')return 4
+  if(['MK005','MK054','MK055','MK056','MK457','MK404','MK514','MK515','MK516','MK761','MK762','MK763'].includes(i.id))return 2
+  if(i.id==='MK327'||i.id==='MK405')return 4
   if(i.id==='MK517')return 3
   return 1
 }
