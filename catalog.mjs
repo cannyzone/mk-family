@@ -56,7 +56,7 @@ export function nextSlot(ids,start,mode,branch){
 export function basketShops(rows){return [...new Set(rows.map(r=>feature.get(r.id).shop))]}
 export function allowed(i,f){
   const {all,c}=feature.get(i.id)
-  if(f.avoid?.includes('rice')&&/(?:^| )(?:рис(?:а|ом|овый|овая|овые|овой|овую)?|куриш|плов|ризотто|суши|роллы)(?: |$)/.test(all+' '+c))return false
+  if(f.avoid?.includes('rice')&&/(?:^| )(?:рис(?:а|ом|овый|овая|овые|овой|овую)?|куриш|плов|ризотто|суши|ролл|роллы|японская кухня|кимпаб|покe|поке)(?: |$)/.test(all+' '+c))return false
   if(f.spice===false&&i.spiciness==='острое'||f.spice===true&&i.spiciness!=='острое')return false
   if(f.kids&&c!=='детское меню')return false
   if(f.avoid?.length&&(disputed(i)||!(i.description||i.composition)))return false

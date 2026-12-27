@@ -172,3 +172,4 @@ test('Второй без риса сохраняет пиццу, бюджет �
  assert.ok(a.offer.every(r=>allowed(byId.get(r.id),{avoid:['rice']})))
  assert.ok(value(a.offer)<=20000);assert.equal(f.cart.length,0)
 })
+test('Rice exclusions apply to rolls with incomplete descriptions',()=>{for(const i of menu.filter(i=>/АЛЯСКА|Вулкан/.test(i.name)))assert.equal(allowed(i,{avoid:['rice']}),false)})
