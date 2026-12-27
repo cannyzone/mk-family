@@ -66,6 +66,7 @@ export function parse(raw,expected='',lang='ru'){
  const rawTime=raw.match(/(?:^|\D)(\d{1,2})[:.](\d{2})(?!\d)/)||raw.match(/(?:к|в|на|сағат|сагат)\s*(\d{1,2})(?:\s*(?:час|вечера|утра|ч\b)|$)/i)
  let delay=s.match(/(?:через )?(\d{1,3}) ?(?:мин|минут)/)
  let when=rawTime?(+rawTime[1]>23||+(rawTime[2]||0)>59?-1:+rawTime[1]*60+(+(rawTime[2]||0))):undefined
+ if(expected==='people'&&people!=null&&!/\d[:.]\d{2}|час|вечера|утра|сағат|сагат/i.test(raw))when=undefined
  if(when!=null&&/вечера|кешки/.test(s)&&when<720)when+=720
  if(/полчас/.test(s))delay=[0,'30']
  if(/через час/.test(s))delay=[0,'60']

@@ -6,8 +6,35 @@ import {turn,empty} from './dialog.mjs'
 import {byId,menu,value,available,shops,totals,cover,clock,nextSlot,allowed} from './catalog.mjs'
 import {parse} from './language.mjs'
 import {build} from './server.mjs'
+import {createInterpreter,validatedIntent} from './intelligence.mjs'
 const at=(t='15:00')=>new Date('2026-12-27T'+t+':00+05:00')
 const chat=(t='15:00')=>{const state=empty();return text=>turn(state,text,at(t))}
+test('Контекст количества, бюджета и свободного выбора',()=>{
+ const f=empty(),say=t=>turn(f,t,at())
+ assert.equal(say('на компанию что предложишь?').step,'people')
+ assert.equal(say('на 4').step,'budget');assert.equal(f.people,4);assert.equal(f.slot,undefined)
+ assert.equal(say('20к').step,'spice')
+ const a=say('какие есть просто');assert.equal(a.step,'offer');assert.match(a.msg,/Второй вариант/)
+ assert.ok(value(a.offer)<=20000&&value(f.alternate)<=20000);assert.ok(a.offer.length>1)
+ const second=f.alternate;assert.deepEqual(say('второй вариант').offer,second);assert.equal(f.cart.length,0)
+})
+test('Валидация ответа AI не разрешает действия с заказом или подмену цены',()=>{
+ assert.deepEqual(validatedIntent({people:4,budget:20000,style:'asian',generic:true,price:1,confirm:true,avoid:['milk']}),{people:4,budget:20000,style:'asian',generic:true})
+ assert.equal(validatedIntent({people:-1,budget:'100',style:'unknown'}),null)
+})
+test('AI разбирает неизвестный ответ о бюджете, при сбое сохраняется резервный алгоритм',async()=>{
+ const config={CF_AI_TOKEN:'fake',CF_ACCOUNT_ID:'a'.repeat(32)}
+ const f=empty();turn(f,'на компанию что предложишь?',at());turn(f,'на 4',at())
+ const interpreter=createInterpreter(config,async(url,opts)=>{
+   assert.match(url,/qwen3\.8-27b/);assert.match(opts.body,/budget/)
+   return {ok:true,json:async()=>({result:{response:'{"budget":20000,"generic":true}'}})}
+ })
+ const intent=await interpreter.interpret(f,'двадцатка');assert.equal(intent.budget,20000)
+ assert.equal(turn(f,'двадцатка',at(),intent).step,'spice');assert.equal(f.budget,20000)
+ assert.equal(await interpreter.interpret(f,'у меня аллергия'),null)
+ const failed=createInterpreter(config,async()=>({ok:false,status:429}));assert.equal(await failed.interpret(f,'сюрприз какой-нибудь'),null)
+ assert.equal(turn(f,'какие есть просто',at()).step,'offer')
+})
 test('Все позиции доступны по ID, цены в целых тенге',()=>{
  assert.equal(byId.size,763);assert.equal(shops.length,8)
  for(const i of menu){assert.equal(byId.get(i.id),i);assert.ok(i.price_kzt>0&&Number.isSafeInteger(i.price_kzt))}

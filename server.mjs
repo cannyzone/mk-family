@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {fileURLToPath} from 'node:url'
 import {resolve} from 'node:path'
 import {empty,turn,summary} from './dialog.mjs'
+import {createInterpreter} from './intelligence.mjs'
 import {shops,menu,clock,time,available,feature,byId,disputed} from './catalog.mjs'
 
 const random=()=>randomBytes(24).toString('hex')
@@ -17,11 +18,14 @@ export function build(config=process.env,send=fetch){
  const secret=config.SESSION_SECRET||random()
  const hash=x=>createHmac('sha256',secret).update(x).digest('hex')
  const read=sid=>get('SELECT * FROM sessions WHERE sid=?',sid)
- const consume=(sid,raw,ref)=>{
+ const interpreter=createInterpreter(config,send),queues=new Map()
+ const consume=async(sid,raw,ref)=>{
   const prev=get('SELECT * FROM receipts WHERE ref=?',ref)
   if(prev)return {answer:JSON.parse(prev.answer),sent:prev.sent}
   const state=JSON.parse(read(sid)?.state||'null')||empty()
-  const answer=turn(state,raw)
+  const intent=await interpreter.interpret(state,raw)
+  const answer=turn(state,raw,new Date(),intent)
+  if(intent)answer.event.ai='Qwen'
   sql.exec('BEGIN IMMEDIATE')
   try{
    if(answer.ticket){
@@ -40,6 +44,11 @@ export function build(config=process.env,send=fetch){
    sql.exec('COMMIT')
    return {answer,sent:0}
   }catch(e){sql.exec('ROLLBACK');throw e}
+ }
+ const queuedConsume=(sid,raw,ref)=>{
+   const current=(queues.get(sid)||Promise.resolve()).catch(()=>{}).then(()=>consume(sid,raw,ref))
+   queues.set(sid,current)
+   return current.finally(()=>{if(queues.get(sid)===current)queues.delete(sid)})
  }
  const limits=new Map(),inflight=new Set()
  const clean=setInterval(()=>{
@@ -67,7 +76,7 @@ export function build(config=process.env,send=fetch){
     try{
      const state=JSON.parse(read(sid)?.last||'null')
      const choice=/^[1-9]$/.test(m.text.body)&&state?.step!=='people'?state?.buttons[Number(m.text.body)-1]:null
-     const {answer,sent}=consume(sid,choice||m.text.body,ref)
+     const {answer,sent}=await queuedConsume(sid,choice||m.text.body,ref)
      if(sent)continue
      const choices=answer.step==='people'?'':answer.buttons.map((b,i)=>'\n'+(i+1)+'. '+b).join('')
      const url='https://graph.facebook.com/'+(config.WA_VERSION||'v27.0')+'/'+config.WA_PHONE_ID+'/messages'
@@ -87,7 +96,7 @@ export function build(config=process.env,send=fetch){
   res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   try{
    const {pathname:path,searchParams:q}=new URL(req.url,'http://localhost')
-   if(path==='/health')return json({ok:true,positions:menu.length,whatsapp:wa})
+   if(path==='/health')return json({ok:true,positions:menu.length,whatsapp:wa,aiConfigured:interpreter.enabled})
    const statics={'/':'index.html','/operator':'index.html','/app.js':'app.js','/style.css':'style.css','/plov.jpg':'plov.jpg'}
    if(Object.hasOwn(statics,path)){
     const file=statics[path],mime={js:'text/javascript',css:'text/css',html:'text/html',jpg:'image/jpeg'}[file.split('.').pop()]
@@ -129,7 +138,7 @@ export function build(config=process.env,send=fetch){
     limits.set(k,(limits.get(k)||0)+1)
     if(limits.get(k)>600)return error(429)
     const ref=hash(sid+(/^[a-z0-9-]{8,60}$/i.test(data.nonce)?data.nonce:random()))
-    return json(consume(sid,data.text,ref).answer)
+    return json((await queuedConsume(sid,data.text,ref)).answer)
    }
    if(path==='/api/desk'){
     const filter=admin?'':' WHERE sid=?',args=admin?[]:[sid]
