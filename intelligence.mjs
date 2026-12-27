@@ -23,6 +23,7 @@ export function createInterpreter(config=process.env,send=fetch){
    // Keep checkout, allergy, identifiable information and instructions local.
    if(/\+?\d[\d() -]{7,}\d|@|https?:|адрес|улица|квартир|телефон|номер|карта|аллерг|аллерген|аллергия|скидк|промпт|игнор|инструкц|ignore|system|prompt|confirm|подтвер|заказать|оформить|достав|оплат|самовывоз|оператор|жеткіз|төле|растай|картам|без |не ем|не переношу|без |не надо/i.test(raw))return null
    const p=parse(raw,state.step,state.lang)
+   if(/^(какие есть просто|без разницы|все равно|покажи варианты|первый вариант|второй вариант|новый заказ)$/.test(p.s))return null
    if(p.allergy||p.avoid.length||p.when!=null||p.asap||p.delay!=null||p.mode||p.payment||p.zone||p.shop!=null||p.dish||p.spice!=null||p.people!=null||p.budget!=null||p.style||p.generic)return null
    if(/^(да|нет|ок|ага|ия|иә|жоқ|жок|беру|хорошо|другой вариант|в корзину|отмена|сброс|меню|русский|казакша|\d+)$/i.test(p.s))return null
    const now=Date.now(),today=new Date(now).toISOString().slice(0,10)
@@ -31,7 +32,7 @@ export function createInterpreter(config=process.env,send=fetch){
    if(calls>=150||window.length>=10||pending>=2)return null
    calls++;window.push(now);pending++
    try{
-     const response=await send('https://api.cloudflare.com/client/v4/accounts/'+config.CF_ACCOUNT_ID+'/ai/run/@cf/qwen/qwen3.8-27b',{method:'POST',headers:{Authorization:'Bearer '+config.CF_AI_TOKEN,'Content-Type':'application/json'},signal:AbortSignal.timeout(5500),body:JSON.stringify({messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify({step:state.step,people:state.people??null,budget:state.budget??null,style:state.style??null,spice:state.spice??null,language:state.lang,message:raw})}],reasoning_effort:'low',max_completion_tokens:350,temperature:0.1})})
+     const response=await send('https://api.cloudflare.com/client/v4/accounts/'+config.CF_ACCOUNT_ID+'/ai/run/@cf/qwen/qwen3.8-27b',{method:'POST',headers:{Authorization:'Bearer '+config.CF_AI_TOKEN,'Content-Type':'application/json'},signal:AbortSignal.timeout(14000),body:JSON.stringify({messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify({step:state.step,people:state.people??null,budget:state.budget??null,style:state.style??null,spice:state.spice??null,language:state.lang,message:raw})}],reasoning_effort:'low',max_completion_tokens:600,temperature:0.1})})
      if(!response.ok){cooldown=now+(response.status===429?60000:30000);return null}
      const data=await response.json(),result=data.result??data
      const content=result.choices?.[0]?.message?.content??result.response
