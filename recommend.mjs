@@ -25,6 +25,7 @@ function eligible(i,f){
  if(f.skipIds?.includes(i.id))return false
  const {n,c}=feature.get(i.id)
  if(!allowed(i,f))return false
+ if(f.mustMeat&&!/говяд|баран|конин|кури|мяс|жая|казы|теляти|цыпл/.test(feature.get(i.id).all))return false
  if(f.style==='halal'&&feature.get(i.id).shop!==2)return false
  if(f.dish){
    if(!matches(i,f.dish))return false
@@ -38,12 +39,13 @@ function eligible(i,f){
  if(f.kids)return !/барни/.test(n)
  if(f.style==='breakfast')return /завтрак|брекфест/.test(c)
  if(f.style==='sweet')return filters.десерт(n,c)
- if(f.style==='light')return /салат|суп|боул/.test(c)
+ if(f.style==='light')return /салат|суп|боул/.test(c)&&!/брекфест|завтрак/.test(c)&&!/гренки|соус к/.test(n)&&i.price_kzt>=800
  if(f.style==='coffee')return filters.кофе(n)
  if(f.style==='asian')return /воккер|роллы|^азия$|японск/.test(c)||/рамен|том ям/.test(n)
  if(f.style==='kazakh')return /бешбармак|куырдак|конин|казы|ет береке|манты/.test(n)
  if(f.style==='uzbek')return /плов|манты|лагман|казан кебаб/.test(n)
  if(f.style==='turkish')return /дурум|донер|пиде|кебаб/.test(n)
+ if(f.style==='hearty'&&(!i.weight_g||i.weight_g<350||cover(i)>1))return false
  if(f.spice===true&&/суп|мангал|горяч|боулы|азия|бургер|воккер|дурум|паста/.test(c))return true
  if(/детск|сладк|гарнир|соус|напит|салат|хлеб|закуск|выпечк|на компанию|десерт|снек|суп|спешл|мангал|роллы|комбо|завтрак/.test(c))return false
  return /горячие блюда|основные|кебаб|дурум|бургер|лагман|паста|чикен|воккер|боулы|японская|пицц|азия|пиде/.test(c)&&(!i.weight_g||i.weight_g>=230)&&i.price_kzt>=1000
@@ -51,7 +53,7 @@ function eligible(i,f){
 function rank(i,f){
  const {n,c}=feature.get(i.id)
  const favorites=['MK068','MK063','MK023','MK018','MK302','MK545','MK546','MK118','MK445','MK059','MK300','MK447','MK103','MK297','MK044','MK075']
- return (f.dish&&n===f.dish?80:0)+(favorites.includes(i.id)?(f.dish||f.style?20:1):0)+(i.weight_g>=300?4:0)
+ return (f.dish&&n===f.dish?80:0)+(favorites.includes(i.id)?(f.dish||f.style&&!['light','hearty'].includes(f.style)?20:1):0)+(i.weight_g>=300?4:0)
    +(i.spiciness_note&&f.spice===false?-6:0)+(f.style==='hearty'?(i.weight_g||0)/80:0)
    +(/салат|суп/.test(c)&&!f.dish?-4:0)-(disputed(i)?8:0)-(i.price_kzt/2400)
 }

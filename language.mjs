@@ -66,9 +66,10 @@ export function parse(raw,expected='',lang='ru'){
  }
  let adults=num.match(/(?:^| )(\d{1,2}) (?:взрос|ересек)/), kids=num.match(/(?:^| )(\d{1,2}) (?:дет|ребен|бал)/)
  let p=num.match(/(?:^| )(\d{1,2}) ?(?:чел|гост|персон|чол|адам|киси|порци|человек|шт|дос|коллег)/)||num.match(/(?:^| )(?:нас|на|для|биз|накорм\p{L}*|компани[яию] из|группа из|команд[аыу] из|всего) (\d{1,2})(?: |$)/u)
- let people=adults&&kids?+adults[1]+ +kids[1]:p?+p[1]:/двои|двое|вдвоем|екеумиз/.test(s)?2:/(?:^| )(?:трое|троих)(?: |$)/.test(s)?3:/четверо|четверых/.test(s)?4:/один|одного|одному|жалгыз/.test(s)?1:undefined
+ let people=adults&&kids?+adults[1]+ +kids[1]:p?+p[1]:/двои|двое|вдвоем|екеумиз/.test(s)?2:/(?:^| )(?:трое|троих|втроем)(?: |$)/.test(s)?3:/четверо|четверых|вчетвером/.test(s)?4:/впятером/.test(s)?5:/один|одного|одному|жалгыз/.test(s)?1:undefined
  if(/^\d{1,2}$/.test(num)&&expected==='people')people=+num
  if(!people&&/(?:^| )(?:мне|один|озиме|для себя|только я)(?: |$)/.test(s)&&!/(?:^| )(?:двое|два|две|три|четыре|еки|уш|[2-9])(?: |$)/.test(s))people=1
+ if(!people&&/(?:я |мы )?с (?:девушкой|парнем|другом|подругой|женой|мужем)|нас пара/.test(s))people=2
  if(/^(?:а |теперь |лучше )?нас (?:будет |уже )?\d{1,2}$/.test(num))people=Number(num.split(' ').at(-1))
  const rawTime=raw.match(/(?:^|\D)(\d{1,2})[:.](\d{2})(?!\d)/)||raw.match(/(?:к|в|на|сағат|сагат)\s*(\d{1,2})(?:\s*(?:час|вечера|утра|ч\b)|$)/i)
  let delay=s.match(/(?:через )?(\d{1,3}) ?(?:мин|минут)/)
@@ -78,14 +79,14 @@ export function parse(raw,expected='',lang='ru'){
  if(/полчас/.test(s))delay=[0,'30']
  if(/через час/.test(s))delay=[0,'60']
  const avoid=[]
- if(/без риса|рис не (?:хочу|надо|ем)|убери рис|куришсиз/.test(s))avoid.push('rice')
- for(const [key,pattern] of Object.entries({milk:/молок|молоч|лактоз|сутсиз|сутке/,onion:/лук|пияз/,nuts:/орех|арахис|фисташ|жанга[кг]/,meat:/мяса|етсиз|вегетар|веган/,egg:/яиц|яйц|жумыртка/,gluten:/глютен/,fish:/рыб|балык/,chicken:/куриц|тауык/,pork:/свинин|шошка/,beef:/говядин/})){
-   if(pattern.test(s)&&(/аллерг|нельзя|не ем|исключ|болмайды|не переношу|вегетар|веган|сиз|жок/.test(s)||s.split('без ').slice(1).some(t=>pattern.test(t.split(/ с | но | а | хочу | мне /)[0].split(' ').slice(0,3).join(' ')))))avoid.push(key)
+ if(/без риса|не (?:ем|люблю|ест|едим) рис|рис не (?:хочу|надо|ем)|убери рис|куришсиз/.test(s))avoid.push('rice')
+ for(const [key,pattern] of Object.entries({milk:/молок|молоч|лактоз|сутсиз|сутке/,onion:/лук|пияз/,nuts:/орех|арахис|фисташ|жанга[кг]/,meat:/мяс[ао]|етсиз|вегетар|веган/,egg:/яиц|яйц|жумыртка/,gluten:/глютен/,fish:/рыб|балык/,chicken:/куриц|тауык/,pork:/свинин|шошка/,beef:/говядин/})){
+   if(pattern.test(s)&&(/аллерг|нельзя|не (?:ем|ест|едят|едим|люблю|любит|любят|любим|хочу|хотят|хотим|хочет)|исключ|болмайды|не переношу|вегетар|веган|сиз|жок/.test(s)||s.split('без ').slice(1).some(t=>pattern.test(t.split(/ с | но | а | хочу | мне /)[0].split(' ').slice(0,3).join(' ')))))avoid.push(key)
  }
- const clean=s.replace(/без (?:курицы|говядины|рыбы|молока|мяса|лука|орехов|острого)/g,'').replace(/торт адам/,'адам')
+ const clean=s.replace(/(?:не ем|не ест|не люблю|не едим|не надо) (?:куриц[уы]|говядин[уы]|рыб[уы]|мяс[ао]|лук|рис)(?: |$)/g,' ').replace(/без (?:курицы|говядины|рыбы|молока|мяса|лука|орехов|острого)/g,'').replace(/торт адам/,'адам')
  const exact=menu.filter(i=>{const a=feature.get(i.id).n;return a.length>=4&&(' '+clean+' ').includes(' '+a+' ')}).sort((a,b)=>b.name.length-a.name.length)[0]
  let dish=aliases.find(([p])=>p.test(clean))?.[1]
- if(avoid.includes('rice')&&dish==='рис')dish=undefined
+ if(({рис:'rice',курица:'chicken',говядина:'beef',рыба:'fish'})[dish]&&avoid.includes(({рис:'rice',курица:'chicken',говядина:'beef',рыба:'fish'})[dish]))dish=undefined
  let exactName=exact&&feature.get(exact.id).n
  if(exactName&&exactName.split(' ').length===1&&dish)exactName=undefined
  if(exactName?.length>4) dish=exactName
@@ -95,10 +96,13 @@ export function parse(raw,expected='',lang='ru'){
  if(/(?:^| )вок(?: |$)/.test(clean)&&!dish&&!/вок по/.test(clean))dish='вок'
  if(/(?:пицц[ауыеы]|пицца) (?:4|четыре) сыр/.test(s))dish='пицца четыре сыра'
  const qty=num.match(/(?:^| )(\d{1,2}) (?:штук[аи]? |порци[ияй] )?(?:жарен|рис|пицц|донер|лагман|бургер|с[еэ]ндвич|плов|капуч|латте|бешбармак|айран|кол[аыу]|чиз|фри|суп|рам[еэ]н|манты|сомян|салат|ролл|курин|дурум|шницел|палау|кока|чай|кофе|омлет|пахлав|вок |бокал|морс)/)
- const spice=/не ?остр|без (?:остр|перц)|остр\p{L}* емес|ащы емес|ащысыз|острого не|не люблю остр|не надо остр|без чили/u.test(s)?false:/остр|ащы/.test(s)?true:undefined
+ const spice=/не ?остр|не (?:ем|едим|ест|едят|хотят|любят|любим|хотим|хочу|хочет|любит) остр|не слишком остр|не очень остр|без (?:остр|перц)|остр\p{L}* емес|ащы емес|ащысыз|острого не|не люблю остр|не надо остр|без чили/u.test(s)?false:/остр|ащы/.test(s)?true:undefined
  const shop=shopIndex(clean)
  let style=classify(clean)
  if(/^(ужин|тамак|тамак керек|обед|что то|мне)$/.test(clean))style=undefined
+ if(/полегче|легче|легк(?:ое|ую|ий)|не тяжел|женилдеу/.test(clean))style='light'
+ if(/(?:^| )мясо(?: |$)/.test(clean)&&!avoid.includes('meat'))style='hearty'
+ if(/посытнее|поплотнее|плотный ужин|сытн|тойымдырак/.test(clean))style='hearty'
  if(/казак ас|казакша тамак|казахск|улттык/.test(clean))style='kazakh'
  if(/азиат|азиялык|паназиат/.test(clean))style='asian'
  if(/узбекск|озбек/.test(clean))style='uzbek'
