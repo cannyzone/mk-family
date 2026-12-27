@@ -22,6 +22,7 @@ export function matches(i,dish){
  return Object.hasOwn(filters,dish)?filters[dish](n,c):n.includes(dish)
 }
 function eligible(i,f){
+ if(f.skipIds?.includes(i.id))return false
  const {n,c}=feature.get(i.id)
  if(!allowed(i,f))return false
  if(f.style==='halal'&&feature.get(i.id).shop!==2)return false

@@ -1,5 +1,6 @@
 import {db,menu,shops,names,byId,norm,feature,money,merge,allowed,extra,totals,value,disputed,basketShops,time,clock,available,nextSlot,fees} from './catalog.mjs'
 import {parse} from './language.mjs'
+import {cover} from './catalog.mjs'
 import {matches,recommend} from './recommend.mjs'
 export const addresses=['Демо, 1','Демо, 2','Демо, 3']
 const cuisines=['Түрік фастфуды','Паназиялық асхана','Халал фастфуд','Наубайхана және еуропалық тағамдар','Өзбек асханасы','Отбасылық мейрамхана','Қазақтың ұлттық тағамдары','Кофе және еуропалық тағамдар']
@@ -60,7 +61,7 @@ export function turn(f,raw,now=new Date(),understood=null){
   if(rows.some(r=>disputed(byId.get(r.id))))msg+=L('\nНазвание и описание расходятся. Состав уточнит оператор.','\nАтауы мен сипаттамасы сәйкес емес. Құрамын оператор нақтылайды.')
   if(f.spice===false)msg+=L('\nПо меню без острого. Кухня отдельно это не подтверждала.','\nМәзір бойынша ащы емес. Асүй растауы керек.')
   if(rows.some(r=>byId.get(r.id).spiciness==='неострое'&&/перец/.test(byId.get(r.id).spiciness_note)))msg+=L(' Отдельно могут подать острый перец.',' Ащы бұрыш бөлек берілуі мүмкін.')
-  if(f.avoid.length)msg+=L('\nВ описании не указан исключённый ингредиент. Полного состава нет, уточню у оператора.','\nСипаттамада бұл қоспа жоқ. Толық құрамын оператордан нақтылау қажет.')
+  if(f.avoid.length)msg+=L('\nВ описании не указан исключённый ингредиент. Полный состав уточните у оператора.','\nСипаттамада бұл қоспа жоқ. Толық құрамын оператордан нақтылау қажет.')
   return msg
  }
  function propose(rows,prefix='',expensive=false,alternate=[],compare=false){
@@ -70,6 +71,7 @@ export function turn(f,raw,now=new Date(),understood=null){
   f.over=over
   const note=over?L('Это выше бюджета на ','Бюджеттен артық сома ')+money(value(all)-f.budget)+'. ':''
   if(compare&&alternate.length&&!over){
+   if(f.budget)prefix+=L('Бюджет на всех — ','Жалпы бюджет — ')+money(f.budget)+' · '+money(Math.floor(f.budget/f.people))+L(' на человека',' әр адамға')+'\n'
    return out(prefix+L('Подобрал два варианта на ','Екі нұсқа дайындадым: ')+(f.people||1)+L(' чел.',' адам')+'\n\n'+L('1. Первый вариант','1. Бірінші нұсқа')+'\n'+details(rows)+'\n'+totalText(all)+'\n\n'+L('2. Второй вариант','2. Екінші нұсқа')+'\n'+details(alternate)+'\n'+totalText(merge([...f.cart,...alternate]))+warn([...rows,...alternate])+'\n\n'+L('Какой нравится больше?','Қайсысы ұнайды?'),[L('Первый вариант','Бірінші нұсқа'),L('Второй вариант','Екінші нұсқа'),L('Нет','Жоқ')],'offer',{offer:rows})
   }
   return out(prefix+details(rows)+'\n'+totalText(all)+warn(rows)+'\n\n'+note+L('Добавить в корзину?','Себетке қосайын ба?'),
@@ -188,6 +190,26 @@ export function turn(f,raw,now=new Date(),understood=null){
    if(yes&&!no&&f.addon){f.cart=merge([...f.cart,{id:f.addon,q:1}])}
    f.addon=null
    return checkout(yes&&!no?totalText(f.cart)+'\n':'')
+ }
+ if(f.step==='offer'&&f.offer.length&&p.avoid.length&&!f.cart.length&&!p.budget&&!p.people&&!hasCheckout&&!f.childCount&&!f.dish&&(!p.dish||p.dish==='рис')){
+   const second=/(?:^| )(?:второй|второе|екинши|2)(?: |$)/.test(s)
+   const selected=second?f.alternate:f.offer
+   if(!selected?.length)return out(L('Сейчас есть один вариант. Изменить его?','Бір нұсқа бар. Өзгертейін бе?'))
+   const avoid=[...new Set([...f.avoid,...p.avoid])]
+   const rule={...f,avoid,spice:p.spice??f.spice}
+   const keep=selected.filter(r=>allowed(byId.get(r.id),rule))
+   const remove=selected.filter(r=>!keep.includes(r))
+   const shop=feature.get(selected[0].id).shop
+   const missing=remove.reduce((n,r)=>n+r.q*cover(byId.get(r.id)),0)
+   const limit=f.budget==null?undefined:f.budget-value(keep)
+   const options=missing?recommend({...rule,people:missing,shop,qty:null,dish:null,grams:null,variant:null,childCount:0,budget:limit,skipIds:keep.map(r=>r.id),scheduled:f.slot!=null&&f.slot-today*1440>=earliest},min,Math.max(earliest,(f.slot??0)-today*1440)).opts:[]
+   f.avoid=avoid;f.spice=rule.spice;f.alternate=[]
+   if(missing&&!options.length){
+     f.offer=[]
+     return out(L('В этом ресторане не нашёл замену с учётом ограничений. Попробуем другую кухню?','Шектеулерге сай балама табылмады. Басқа асхананы көрейік пе?'),[L('Покажи варианты','Мәзір')],'start')
+   }
+   const rows=merge([...keep,...(options[0]?.rows||[])])
+   return propose(rows,missing?L('Обновил набор.\n','Сәйкес келмейтін тағамдарды ауыстырдым.\n'):L('По описанию этот набор подходит.\n','Сипаттама бойынша бұл нұсқа жарайды.\n'))
  }
  if(f.step==='offer'&&/^(первый вариант|первый|биринши нуска|биринши|1)$/.test(s)&&f.offer.length)return propose(f.offer,'',false,f.alternate)
  if(f.step==='offer'&&/другой вариант|баска нуска|еще вариант|другое$|^(второй вариант|второй|екинши нуска|екинши|2)$/.test(s)&&f.alternate?.length)return propose(f.alternate,'',false,f.offer)

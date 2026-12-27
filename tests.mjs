@@ -158,3 +158,15 @@ test('Заказы двух сессий изолированы, повтор в
  assert.equal(desk.orders.length,2);assert.equal(desk.orders[0].channel,'WhatsApp')
 })
 
+test('Второй без риса сохраняет пиццу, бюджет и количество гостей',()=>{
+ const f=empty(),say=t=>turn(f,t,at('19:36'))
+ say('на компанию что предложишь?');say('на 4');say('20к')
+ const reply=say('какие есть просто')
+ assert.match(reply.msg,/20.000/);assert.match(reply.msg,/5.000/)
+ const pizza=f.alternate.find(r=>byId.get(r.id).name.includes('Маргарита'))
+ const a=say('второй, только без риса')
+ assert.ok(pizza&&a.offer.some(r=>r.id===pizza.id&&r.q===pizza.q))
+ assert.equal(a.offer.reduce((n,r)=>n+r.q*cover(byId.get(r.id)),0),4)
+ assert.ok(a.offer.every(r=>allowed(byId.get(r.id),{avoid:['rice']})))
+ assert.ok(value(a.offer)<=20000);assert.equal(f.cart.length,0)
+})

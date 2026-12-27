@@ -71,12 +71,14 @@ export function parse(raw,expected='',lang='ru'){
  if(/полчас/.test(s))delay=[0,'30']
  if(/через час/.test(s))delay=[0,'60']
  const avoid=[]
+ if(/без риса|рис не (?:хочу|надо|ем)|убери рис|куришсиз/.test(s))avoid.push('rice')
  for(const [key,pattern] of Object.entries({milk:/молок|молоч|лактоз|сутсиз|сутке/,onion:/лук|пияз/,nuts:/орех|арахис|фисташ|жанга[кг]/,meat:/мяса|етсиз|вегетар|веган/,egg:/яиц|яйц|жумыртка/,gluten:/глютен/,fish:/рыб|балык/,chicken:/куриц|тауык/,pork:/свинин|шошка/,beef:/говядин/})){
    if(pattern.test(s)&&(/без |аллерг|нельзя|не ем|исключ|болмайды|не переношу|вегетар|веган|сиз|жок/.test(s)))avoid.push(key)
  }
  const clean=s.replace(/без (?:курицы|говядины|рыбы|молока|мяса|лука|орехов|острого)/g,'').replace(/торт адам/,'адам')
  const exact=menu.filter(i=>{const a=feature.get(i.id).n;return a.length>=4&&(' '+clean+' ').includes(' '+a+' ')}).sort((a,b)=>b.name.length-a.name.length)[0]
  let dish=aliases.find(([p])=>p.test(clean))?.[1]
+ if(avoid.includes('rice')&&dish==='рис')dish=undefined
  let exactName=exact&&feature.get(exact.id).n
  if(exactName&&exactName.split(' ').length===1&&dish)exactName=undefined
  if(exactName?.length>4) dish=exactName
