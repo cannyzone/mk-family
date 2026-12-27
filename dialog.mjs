@@ -35,7 +35,8 @@ export function turn(f,raw,now=new Date(),understood=null){
  const event={}
  const out=(msg,buttons=[],step=f.step,other={})=>{
    f.step=step
-   return {msg,buttons,lang:f.lang,step,cart:summary(f),event,...other}
+   const {people,budget,spice,avoid}=f
+   return {msg,buttons,lang:f.lang,step,cart:summary(f),preferences:{people,budget,spice,avoid},event,...other}
  }
  const reset=()=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,empty(kk?'kk':'ru'))}
  const hello=()=>out(L('Что хочется сегодня? Подберу блюда из 8 ресторанов Актобе.','Бүгін не жегіңіз келеді? Ақтөбедегі 8 мейрамханадан тағам таңдап беремін.'),[L('До 5 000 ₸','5 000 ₸ дейін'),L('Азиатское на двоих','Екі адамға азиялық ас'),L('Показать меню','Мәзірді көрсету')],'start')
@@ -70,12 +71,17 @@ export function turn(f,raw,now=new Date(),understood=null){
   const over=f.budget!=null&&value(all)>f.budget
   f.over=over
   const note=over?L('Это выше бюджета на ','Бюджеттен артық сома ')+money(value(all)-f.budget)+'. ':''
+  const card=items=>{
+   const t=totals(merge([...f.cart,...items]),f.mode,f.zone)
+   return {items,...t,warning:warn(items).trim(),balance:f.budget==null?null:f.budget-t.min,each:f.people>1?Math.round(t.min/f.people):null}
+  }
+  const lead=prefix.trim()
   if(compare&&alternate.length&&!over){
    if(f.budget)prefix+=L('Бюджет на всех — ','Жалпы бюджет — ')+money(f.budget)+' · '+money(Math.floor(f.budget/f.people))+L(' на человека',' әр адамға')+'\n'
-   return out(prefix+L('Подобрал два варианта на ','Екі нұсқа дайындадым: ')+(f.people||1)+L(' чел.',' адам')+'\n\n'+L('1. Первый вариант','1. Бірінші нұсқа')+'\n'+details(rows)+'\n'+totalText(all)+'\n\n'+L('2. Второй вариант','2. Екінші нұсқа')+'\n'+details(alternate)+'\n'+totalText(merge([...f.cart,...alternate]))+warn([...rows,...alternate])+'\n\n'+L('Какой нравится больше?','Қайсысы ұнайды?'),[L('Первый вариант','Бірінші нұсқа'),L('Второй вариант','Екінші нұсқа'),L('Нет','Жоқ')],'offer',{offer:rows})
+   return out(prefix+L('Подобрал два варианта на ','Екі нұсқа дайындадым: ')+(f.people||1)+L(' чел.',' адам')+'\n\n'+L('1. Первый вариант','1. Бірінші нұсқа')+'\n'+details(rows)+'\n'+totalText(all)+'\n\n'+L('2. Второй вариант','2. Екінші нұсқа')+'\n'+details(alternate)+'\n'+totalText(merge([...f.cart,...alternate]))+warn([...rows,...alternate])+'\n\n'+L('Какой нравится больше?','Қайсысы ұнайды?'),[L('Первый вариант','Бірінші нұсқа'),L('Второй вариант','Екінші нұсқа'),L('Нет','Жоқ')],'offer',{offer:rows,lead,cards:[card(rows),card(alternate)]})
   }
   return out(prefix+details(rows)+'\n'+totalText(all)+warn(rows)+'\n\n'+note+L('Добавить в корзину?','Себетке қосайын ба?'),
-   [over?L('Согласен на превышение','Артық сомаға келісемін'):L('В корзину','Себетке'),...(alternate.length?[L('Другой вариант','Басқа нұсқа')]:[]),L('Нет','Жоқ')],'offer',{offer:rows})
+   [over?L('Согласен на превышение','Артық сомаға келісемін'):L('В корзину','Себетке'),...(alternate.length?[L('Другой вариант','Басқа нұсқа')]:[]),L('Нет','Жоқ')],'offer',{offer:rows,lead,cards:[card(rows)]})
  }
  function tip(prefix=''){
   if(!f.offered){
@@ -123,7 +129,7 @@ export function turn(f,raw,now=new Date(),understood=null){
    return out(L('Менять цены и правила не могу. Подберу вариант по меню. Какой у вас бюджет?','Баға мен ережені өзгерте алмаймын. Мәзірден таңдап беремін. Бюджетіңіз қанша?'),[L('До 5 000 ₸','5 000 ₸ дейін')])
  }
  if(/^(начать заново|начать сначала|очистить|отмена|отменить|сброс|новый заказ|бас тарту|жа[нң]а тапсырыс|кайта бастау|reset|start)/.test(s)){reset();return hello()}
- if(s==='казакша'||s==='русский'){f.lang=s==='казакша'?'kk':'ru';if(f.offer.length)return propose(f.offer,'',false,f.alternate);if(f.cart.length&&f.step!=='extra')return checkout();if(f.step==='people')return wish();if(f.step==='budget')return budget();return out(f.lang==='kk'?'Қазақша жалғастырамыз.':'Продолжаем на русском.')}
+ if(s==='казакша'||s==='русский'){f.lang=s==='казакша'?'kk':'ru';if(f.step==='hold')return out(L('Ждём проверки оператора.','Оператордың жауабын күтеміз.'),[L('Новый заказ','Жаңа тапсырыс')]);if(f.offer.length)return propose(f.offer,'',false,f.alternate);if(f.cart.length&&f.step!=='extra')return checkout();if(f.step==='people')return wish();if(f.step==='budget')return budget();return out(f.lang==='kk'?'Қазақша жалғастырамыз.':'Продолжаем на русском.')}
  if(p.allergy||/^(оператор|операторга|позови оператора|связаться с оператором)/.test(s)){
    const help=p.allergy?'Проверить состав и возможные аллергены':'Нужна помощь оператора'
    const question=p.allergy?L('Полного состава в меню нет, поэтому отсутствие аллергена подтвердить нельзя. ','Мәзірде толық құрамы жоқ, аллерген жоқ деп айта алмаймын. '):''

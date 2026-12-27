@@ -1,6 +1,7 @@
 const $=s=>document.querySelector(s)
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;return node}
 const icons={
+ spark:'M10 4Q11 13 19 14Q11 15 10 23Q9 15 1 14Q9 13 10 4ZM19 1Q19 5 23 5Q19 5 19 9Q19 5 15 5Q19 5 19 1Z',
  chat:'M6 19l-3 2 1-5a9 9 0 1 1 4 3z M8 10h8M8 14h5',
  menu:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
  desk:'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v5H3z M14 15h7v5h-7z',
@@ -26,7 +27,7 @@ function notify(text){const box=$('#notice');box.textContent=text;box.hidden=fal
 async function api(path,payload){
  const headers={'Content-Type':'application/json'}
  if(operator&&['desk','status'].includes(path))headers['X-Operator']=operator
- const r=await fetch('/api/'+path,{method:payload?'POST':'GET',headers,body:payload?JSON.stringify(payload):undefined})
+ const r=await fetch('/api/'+path,{signal:AbortSignal.timeout(path==='state'?65000:18000),method:payload?'POST':'GET',headers,body:payload?JSON.stringify(payload):undefined})
  if(!r.ok)throw Error(String(r.status))
  return r.json()
 }
@@ -35,6 +36,9 @@ function nav(){
  $('#nav').replaceChildren(...[['chat',L('Чат','Чат')],['menu',L('Меню','Мәзір')],['desk',L('Оператор','Оператор')]].map(([k,t])=>button(t,()=>go(k),k===view?'active':'',k)))
  $('#language').replaceChildren(icon('globe'),lang==='kk'?'РУС':'ҚАЗ')
  $('#language').onclick=async()=>{lang=lang==='kk'?'ru':'kk';localStorage.setItem('mk-lang',lang);paint();if(msgs.childElementCount&&view==='chat')await say(L('Русский','Қазақша'))}
+ $('#place').replaceChildren(icon('pin'),L('Актобе','Ақтөбе'))
+ $('#spark').replaceChildren(icon('spark'))
+ $('#language').disabled=busy
  $('#privacy').textContent=L('Демо-заказы · Не указывайте настоящие адреса и телефоны','Демо тапсырыс · Нақты мекенжай мен телефон жазбаңыз')
  input.placeholder=L('Напишите, что вам хочется…','Не жегіңіз келетінін жазыңыз…')
  input.setAttribute('aria-label',L('Сообщение','Хабарлама'))
@@ -43,63 +47,147 @@ function nav(){
 function go(tab){
  view=tab;closeBag();history.replaceState(null,'',tab==='desk'?'/operator':'/')
  paint()
- if(view==='chat')stream.scrollTop=stream.scrollHeight
+ if(view==='chat')stream.scrollTop=msgs.childElementCount?stream.scrollHeight:0
 }
 function paint(){
  nav();$('main').hidden=view==='desk';$('#desk').hidden=view!=='desk';$('#catalog').hidden=view!=='menu';$('#chat').hidden=view!=='chat'
  if(view==='desk'){desk();return}
- welcome();cart()
+ welcome();cart();context()
  if(view==='menu')catalog()
 }
+const photo=j=>el('span','photo food'+j)
+const cuisine=j=>L(['Турецкая кухня','Паназиатская кухня','Халал-фастфуд','Кафе-пекарня','Восточная кухня','Семейная кухня','Казахская кухня','Кофейня'][j],['Түрік асханасы','Паназиялық асхана','Халал фастфуд','Наубайхана','Шығыс асханасы','Отбасылық асхана','Қазақ асханасы','Кофехана'][j])
+function openMenu(j='',term=''){onlyOpen=mild=false;shop=String(j);filter=term;category='';go('menu')}
 function welcome(){
  const w=$('#welcome');w.hidden=!!msgs.childElementCount
- w.replaceChildren()
+ if(w.hidden)return
  const hero=el('div','hero'),intro=el('div','intro'),label=el('div','label')
- label.append(icon('pin'),L('Актобе','Ақтөбе')+'  ·  '+db.clock)
+ label.append(icon('spark'),L('AI-гид по ресторанам','AI мейрамхана гиді'))
  const title=el('h1');title.append(L('Что сегодня','Бүгін не'),el('br'),el('em','',L('закажем?','алайық?')))
  intro.append(label,title,el('p','',L('Подберу блюда из 8 ресторанов под ваш вкус и бюджет.','Талғамыңыз бен бюджетіңізге сай 8 мейрамханадан тағам таңдаймын.')))
- const img=el('img');img.src='/plov.jpg';img.alt=L('Плов на дастархане, иллюстрация','Дастарқандағы палау, иллюстрация')
- hero.append(intro,img)
+ const img=el('img');img.src='/plov.jpg';img.alt=L('Плов, иллюстрация','Палау, иллюстрация')
+ const link=button(L('Плов','Палау'),()=>openMenu('','плов'),'dishLink');link.append(icon('jump'))
+ hero.append(img,intro,link)
  const starts=el('div','starters')
- for(const [ic,title,prompt] of [
-  ['wallet',L('Обед до 5 000 ₸','5 000 ₸ дейін түскі ас'),L('Подбери обед до 5 000 ₸','5 000 ₸ дейін түскі ас керек')],
-  ['bowl',L('Азия на двоих','Екі адамға азиялық ас'),L('Азиатская кухня на двоих до 7 000 ₸, без острого','Екі адамға азиялық ас, 7 000 ₸ дейін, ащы емес')],
-  ['group',L('На компанию','Көп адамға'),L('Нас 12, офисный обед до 40 000 ₸','12 адамға түскі ас, 40 000 ₸ дейін')]]){
-   const b=button('',()=>say(prompt),'start')
-   b.append(row(icon(ic),icon('jump','jump')),title);starts.append(b)
+ for(const [j,title,sub,prompt] of [
+  [0,L('Быстрый обед','Түскі ас'),L('До 5 000 ₸','5 000 ₸ дейін'),L('Подбери обед на одного до 5 000 ₸','1 адамға 5 000 ₸ дейін түскі ас керек')],
+  [1,L('Азия на двоих','Екі адамға азиялық ас'),L('Без острого','Ащы емес'),L('Азиатская кухня на двоих до 7 000 ₸, без острого','Екі адамға азиялық ас, 7 000 ₸ дейін, ащы емес')],
+  [8,L('На компанию','Бірге түстену'),L('12 человек','12 адам'),L('Нас 12, офисный обед до 40 000 ₸','12 адамға түскі ас, 40 000 ₸ дейін')]]){
+   const b=button('',()=>say(prompt),'start'),desc=el('span','',title)
+   desc.append(el('small','',sub));b.append(photo(j),desc,icon('jump','jump'));starts.append(b)
  }
- w.append(hero,starts)
+ const ideas=row(el('h3','',L('Идеи для заказа','Ұсыныстар')),button(L('Все рестораны','Барлық мейрамханалар'),()=>openMenu(),'more','menu'))
+ const quick=el('div','rail quick')
+ for(const [j,t] of [[6,L('Казахская','Қазақша')],[4,L('Восточная','Шығыс')],[0,L('Турецкая','Түрік')],[1,L('Паназиатская','Паназиялық')],[3,L('Выпечка','Нан өнімдері')],[7,L('Кофе','Кофе')]]){
+  quick.append(button(t,()=>openMenu(j),'pill'))
+ }
+ w.replaceChildren(hero,ideas,starts,quick)
 }
 function bubble(text,mine=false){
  const m=el('div','message'+(mine?' mine':''))
  if(!mine)m.append(el('span','avatar','mk'))
- m.append(el('div','bubble',text));msgs.append(m)
+ const content=el('div','bubble',text)
+ m.append(content);msgs.append(m)
  $('#welcome').hidden=true
+ return content
+}
+function context(){
+ const bar=$('#context'),p=answer?.preferences||{},stage=['mode','zone','address','branch','time','payment','confirm','done'].indexOf(answer?.step)
+ bar.hidden=!msgs.childElementCount
+ bar.replaceChildren()
+ const rail=el('div','rail')
+ if(stage>=0){
+  const group=stage<4?0:stage-3
+  ;[L('Получение','Алу'),L('Время','Уақыт'),L('Оплата','Төлем'),L('Проверка','Тексеру')].forEach((t,j)=>{
+   const item=el('span',group===j?'current':group>j?'passed':'')
+   item.append(el('b','',group>j?'✓':j+1),t);rail.append(item)
+  })
+  rail.classList.add('steps')
+  if(group)requestAnimationFrame(()=>{rail.scrollLeft=rail.children[Math.min(3,group)].offsetLeft-rail.offsetLeft-35})
+ }else{
+  const add=(ico,t)=>{const v=el('span','pref',t);if(ico)v.prepend(icon(ico));rail.append(v)}
+  if(p.people)add('group',p.people+L(' чел.',' адам'))
+  if(p.budget!=null)add('wallet',L('До ','')+money(p.budget)+L('',' дейін'))
+  if(p.spice!=null)add('',p.spice?L('Острое','Ащы'):L('Без острого','Ащы емес'))
+  if(p.avoid?.length)add('',L('Исключить · ','Қоспау · ')+p.avoid.join(', '))
+  if(!rail.childElementCount)add('spark',L('AI-гид MK Family','MK Family AI гиді'))
+ }
+ bar.append(rail,button(L('Заново','Қайта'),()=>say(L('Новый заказ','Жаңа тапсырыс'),'',true),'more','new'))
+}
+function cards(reply){
+ const K=(r,k)=>reply.lang==='kk'?k:r
+ const box=bubble(''),grid=el('div','picks'),pair=reply.cards.length>1
+ box.className='suggest'
+ if(reply.lead)box.append(el('p','lead',reply.lead))
+ if(pair)box.append(el('h3','',K('Какой вариант вам ближе?','Қай нұсқа ұнайды?')))
+ for(const [j,c] of reply.cards.entries()){
+  const card=el('article','pick')
+  for(const shopId of new Set(c.items.map(r=>db.byId.get(r.id).shop))){
+   const shop=db.shops[shopId],heading=el('div','flex')
+   const info=el('div','',shop.name)
+   info.append(el('small','',cuisine(shopId)))
+   heading.append(photo(shopId),info);card.append(heading)
+   for(const {id,q} of c.items){
+    const i=db.byId.get(id)
+    if(i.shop!==shopId)continue
+    const item=button((q>1?q+' × ':'')+i.name,()=>details(i),'dish')
+    if(i.portion)item.append(el('small','',i.portion))
+    card.append(row(item,el('b','',money(i.price*q))))
+   }
+  }
+  const sums=el('div','sums')
+  if(reply.cart.goods)sums.append(row(el('small','',K('Уже в корзине','Себетте бар')),el('small','',money(reply.cart.goods))))
+  for(const g of c.groups)if(g.gap!=null)sums.append(el('small','',g.name+' · '+(g.fee?K('Курьер от ','Курьер кемінде ')+money(g.fee)+K(', до бесплатной ещё ','. Тегін жеткізуге тағы ')+money(g.gap):K('Доставка бесплатно','Жеткізу тегін'))))
+  sums.append(row(el('strong','',c.fee?K('Итого от','Кемінде'):K('Итого','Барлығы')),el('strong','',money(c.min))))
+  if(c.each)sums.append(el('small','', '≈ '+money(c.each)+K(' на человека',' әр адамға')))
+  if(c.balance!=null)sums.append(el('small',c.balance>=0?'good':'over',(c.balance>=0?K('Остаток бюджета · ','Бюджет қалдығы · '):K('Сверх бюджета · ','Бюджеттен артық · '))+money(Math.abs(c.balance))))
+  if(c.fee)sums.append(el('small','',K('Точную сумму уточнит оператор.','Нақты соманы оператор айтады.')))
+  if(c.warning)sums.append(el('small','warning',c.warning))
+  card.append(sums,button(reply.buttons[j],()=>say(reply.buttons[j]),'primary selectPick',pair?'jump':'bag'));grid.append(card)
+ }
+ box.append(grid)
+ return box
 }
 function show(reply){
- answer=reply;bubble(reply.msg)
- choices.replaceChildren(...reply.buttons.map(t=>button(t,()=>/^(Новый заказ|Жаңа тапсырыс)$/.test(t)?say(t,'',true):say(t),'chip')))
+ answer=reply
+ const rich=reply.cards?.length&&reply.cards.every(c=>c.items.every(i=>db.byId.has(i.id)))
+ const box=rich?cards(reply):bubble(reply.msg)
+ if(reply.step==='confirm'||reply.step==='done')box.classList.add('receipt')
+ choices.replaceChildren(...reply.buttons.slice(rich?reply.cards.length:0).map((t,j)=>button(t,()=>/^(Новый заказ|Жаңа тапсырыс)$/.test(t)?say(t,'',true):say(t),'chip'+(!rich&&!j&&['confirm','cart','time'].includes(reply.step)?' primary':''))))
  if(reply.step==='done'||reply.step==='hold')choices.append(button(L('К оператору','Операторға'),()=>go('desk'),'chip'))
- cart()
+ context();cart()
  stream.scrollTop=stream.scrollHeight
+ if(box.offsetHeight>stream.clientHeight-30)stream.scrollTop+=box.getBoundingClientRect().top-stream.getBoundingClientRect().top-12
 }
-async function say(text,label,reset=false){
- if(busy||!text.trim())return
- busy=true;$('#send').disabled=true
+async function say(text,label,reset=false,retry=null){
+ if(busy||!text.trim()||!db)return
+ const keepBag=$('#cart').classList.contains('open')&&/^\/(add|minus) /.test(text)
+ const scroll=$('.cartbody')?.scrollTop||0
+ busy=true;$('#send').disabled=true;$('#language').disabled=true
  if(view!=='chat')go('chat')
- closeBag()
+ if(!keepBag)closeBag()
  choices.replaceChildren()
- if(!reset)bubble(label||text,true)
- const nonce=crypto.randomUUID()
- input.value='';input.style.height='auto';stream.scrollTop=stream.scrollHeight
+ msgs.querySelectorAll('.selectPick').forEach(b=>b.remove())
+ if(!reset&&!retry)bubble(label||text,true)
+ const nonce=retry||crypto.randomUUID()
+ const dots=bubble('');dots.classList.add('dots');dots.setAttribute('aria-label',L('Готовлю ответ','Жауап дайындаудамын'));dots.append(el('i'),el('i'),el('i'))
+ if(text===input.value||reset){input.value='';input.style.height='auto'}
+ stream.scrollTop=stream.scrollHeight
  try{
   const reply=await api('chat',{text,nonce,ui:lang})
-  if(reset){msgs.replaceChildren();answer=reply;welcome();cart()}
-  else show(reply)
- }catch{
+  dots.parentElement.remove()
+  if(reset){msgs.replaceChildren();answer=reply;welcome();cart();context()}
+  else {
+   show(reply)
+   if(keepBag&&reply.step==='cart')$('.cartbody').scrollTop=scroll
+   else if(keepBag)closeBag()
+  }
+ }catch(e){
+  closeBag();dots.parentElement?.remove()
   bubble(L('Не удалось получить ответ. Проверьте связь и повторите.','Жауап алынбады. Қайталап көріңіз.'))
-  choices.append(button(L('Повторить','Қайталау'),async()=>{try{show(await api('chat',{text,nonce}))}catch{notify('Нет соединения')}},'chip'))
- }finally{busy=false;$('#send').disabled=false;if(innerWidth>760)input.focus()}
+  choices.append(button(L('Повторить','Қайталау'),()=>say(text,label,reset,nonce),'chip'))
+  stream.scrollTop=stream.scrollHeight
+ }finally{busy=false;$('#send').disabled=false;$('#language').disabled=false;if(innerWidth>760&&view==='chat')input.focus({preventScroll:true})}
 }
 $('#composer').onsubmit=e=>{e.preventDefault();say(input.value)}
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();say(input.value)}}
@@ -114,81 +202,153 @@ function cart(){
  const close=button('×',closeBag,'close');close.id='closebag'
  const count=c.rows.reduce((n,i)=>n+i.q,0)
  $('#bag').replaceChildren(icon('bag'),String(count));$('#bag').setAttribute('aria-label',title)
- aside.replaceChildren(row(el('h2','',title),close),body,foot)
+ const top=row(el('h2','',title),el('span','counter',String(count)),close)
+ top.classList.add('cartTitle');aside.replaceChildren(top,body,foot)
  if(!count){
   const blank=el('div','empty')
-  blank.append(icon('basket'),el('h3','',L('Корзина пуста','Себет бос')),el('p','',L('Здесь появятся блюда, которые вы выберете в чате или меню.','Чаттан немесе мәзірден таңдаған тағамдар осы жерде көрсетіледі.')),button(view==='menu'?L('Вернуться в чат','Чатқа оралу'):L('Открыть меню','Мәзірді ашу'),()=>go(view==='menu'?'chat':'menu'),'outline'))
+  const art=el('div','art');art.append(icon('basket'))
+  blank.append(art,el('h3','',L('Корзина пуста','Себет бос')),el('p','',L('Здесь появятся блюда, которые вы выберете в чате или меню.','Чаттан немесе мәзірден таңдаған тағамдар осы жерде көрсетіледі.')),button(view==='menu'?L('Вернуться в чат','Чатқа оралу'):L('Открыть меню','Мәзірді ашу'),()=>go(view==='menu'?'chat':'menu'),'outline',view==='menu'?'chat':'menu'))
   body.append(blank)
   const l=el('div','flex');l.append(icon('clock'),el('strong','',L('Доставка','Жеткізу')+' · 10:00–24:00'))
-  foot.append(l,el('p','',L('Бесплатно от 7 000 ₸ по городу и от 15 000 ₸ за городом.','Қала ішінде 7 000 ₸, қала сыртында 15 000 ₸ бастап тегін.')))
+  foot.append(l,el('p','',L('Бесплатно от 7 000 ₸ по городу и от 15 000 ₸ за городом для каждого ресторана.','Әр мейрамхана үшін қала ішінде 7 000 ₸, қала сыртында 15 000 ₸ бастап тегін.')))
  }else{
   for(const g of c.groups){
-   body.append(el('h3','',g.name))
+   const head=el('h3','flex',g.name);head.prepend(photo(db.shops.findIndex(s=>s.name===g.name)));body.append(head)
    for(const i of c.rows.filter(i=>i.shop===g.name)){
     const line=el('div','line'),qty=el('div','qty')
     const change=(cmd,char)=>{const b=button(char,()=>say('/'+cmd+' '+i.id,char+' '+i.name));b.setAttribute('aria-label',char+' '+i.name);return b}
     qty.append(change('minus','−'),String(i.q),change('add','+'))
     line.append(el('div','',i.name),el('small','',i.portion),row(qty,el('b','',money(i.q*i.price))));body.append(line)
    }
-   if(g.gap!=null)body.append(el('p','',g.fee?L('Курьер от ','Курьер кемінде ')+money(g.fee):L('Бесплатная доставка','Тегін жеткізу')))
+   if(g.gap!=null)body.append(delivery(g))
   }
+  if(c.fee)foot.append(row(el('small','',L('Доставка от','Жеткізу кемінде')),el('small','',money(c.fee))))
   foot.append(row(el('strong','',c.fee?L('Итого от','Кемінде'):L('Блюда','Тағамдар')),el('strong','',money(c.min))),button(L('Оформить заказ','Тапсырыс беру'),()=>say(L('Оформить','Рәсімдеу')),'primary'))
  }
- if((msgs.childElementCount||count)&&!['done','hold'].includes(answer?.step))aside.append(button(L('Новый заказ','Жаңа тапсырыс'),()=>say(L('Новый заказ','Жаңа тапсырыс'),'',true),'new','new'))
+ if(answer?.step==='hold')foot.replaceChildren(button(L('К оператору','Операторға'),()=>go('desk'),'outline'))
+ const action=foot.querySelector('.primary')
+ if(action&&['offer','confirm'].includes(answer?.step)){
+  action.onclick=()=>go('chat')
+  action.textContent=L('Проверить в чате','Чатта тексеру')
+ }
 }
+function delivery(g){
+ const block=el('div','delivery')
+ const meter=el('progress');meter.max=g.amount+g.gap||1;meter.value=g.amount
+ const label=g.gap?L('До бесплатной доставки ещё ','Тегін жеткізуге тағы ')+money(g.gap):L('Бесплатная доставка','Тегін жеткізу')
+ meter.setAttribute('aria-label',label)
+ block.append(el('small',g.gap?'':'good',label),meter)
+ if(g.fee)block.append(el('small','',L('Курьер от ','Курьер кемінде ')+money(g.fee)))
+ return block
+}
+async function details(item){
+ const d=$('#detail'),v=d.querySelector('div'),r=db.shops[item.shop]
+ const name=el('h2','',item.name),text=el('p','',L('Загрузка…','Жүктелуде…')),note=el('p','')
+ const add=button(L('В корзину','Себетке')+' · '+money(item.price),()=>{d.close();say('/add '+item.id,L('Добавить ','Қосу ')+item.name)},'primary','bag')
+ add.disabled=!r.open||!r.ready||busy
+ v.replaceChildren(el('small','',r.name+(item.portion?' · '+item.portion:'')),name,text,note,add)
+ d.showModal()
+ try{
+  const detail=await api('info?id='+item.id)
+  text.textContent=detail.description;note.textContent=detail.note
+ }catch{ text.textContent=L('Состав недоступен. Уточните его у оператора.','Құрамын оператордан сұраңыз.') }
+}
+let category='',mild=false,onlyOpen=false
 function catalog(){
- const page=$('#catalog'),search=el('input'),select=el('select'),filters=el('div','filters'),results=el('div','results'),meta=el('small')
- search.type='search';search.placeholder=L('Найти блюдо','Тағам іздеу');search.value=filter
+ const page=$('#catalog'),search=el('input'),select=el('select'),filters=el('div','filters'),results=el('div','results'),meta=el('small'),types=el('div','rail types')
+ search.type='search';search.placeholder=L('Найти блюдо или ресторан','Тағам немесе мейрамхана іздеу');search.value=filter
+ search.setAttribute('aria-label',search.placeholder)
  select.add(new Option(L('Все рестораны','Барлық мейрамханалар'),''))
+ select.setAttribute('aria-label',select.options[0].text)
  db.shops.forEach((s,j)=>select.add(new Option(s.name,j)));select.value=shop
- filters.append(search,select);page.replaceChildren(row(el('h2','',L('Меню','Мәзір')),meta),filters,results)
+ const spicy=button(L('Без острого','Ащы емес'),()=>{mild=!mild;draw()},'pill')
+ const open=button(L('Доступно сейчас','Қазір қолжетімді'),()=>{onlyOpen=!onlyOpen;draw()},'pill')
+ const clear=button(L('Сбросить','Тазарту'),()=>{onlyOpen=mild=false;openMenu()},'more','new')
+ filters.append(search,select)
+ page.replaceChildren(row(el('h2','',L('Меню','Мәзір')),meta),filters,types,results)
  function draw(){
-  results.replaceChildren()
-  const data=db.items.filter(i=>(shop===''||i.shop===+shop)&&(i.name+' '+i.category+' '+db.shops[i.shop].name).toLowerCase().includes(filter.toLowerCase()))
+  results.replaceChildren();results.scrollTop=0
+  const all=db.items.filter(i=>shop===''||i.shop===+shop)
+  const check=i=>db.shops[i.shop].open&&db.shops[i.shop].ready
+  const clean=t=>t.toLowerCase().replaceAll('ё','е')
+  const terms=clean(filter).trim().split(/\s+/)
+  const data=all.filter(i=>(!mild||i.spiciness==='неострое')&&(!onlyOpen||check(i))&&(!category||i.category===category)&&terms.every(t=>clean(i.name+' '+i.category+' '+db.shops[i.shop].name).includes(t)))
   meta.textContent=data.length+' / '+db.items.length
-  if(shop!==''){const r=db.shops[shop];results.append(el('p','',r.branches.map(b=>b.address+' · '+b.opens+'–'+b.closes).join(' / ')))}
+  types.replaceChildren(clear,spicy,open)
+  clear.hidden=!(mild||onlyOpen||filter||category||shop!=='')
+  spicy.setAttribute('aria-pressed',mild);open.setAttribute('aria-pressed',onlyOpen)
+  for(const t of new Set(all.map(i=>i.category).filter(Boolean))){
+   const b=button(t,()=>{category=category===t?'':t;draw()},'pill')
+   b.setAttribute('aria-pressed',t===category);types.append(b)
+  }
+  if(shop===''&&!filter&&!category&&!mild&&!onlyOpen){
+   const list=el('div','restaurants')
+   db.shops.forEach((r,j)=>{
+    const b=button('',()=>{shop=select.value=String(j);types.scrollLeft=0;draw()},'restaurant')
+    const d=el('span','',r.name);d.append(el('small','',cuisine(j)))
+    b.append(photo(j),d,icon('jump'));list.append(b)
+   })
+   results.append(list,el('small','caption',L('Иллюстрации кухонь · Выберите ресторан или блюдо','Асхана суреттері · Мейрамхана немесе тағам таңдаңыз')))
+  }
+  if(shop!==''){
+   const r=db.shops[shop],line=el('div','flex branch')
+   line.append(photo(shop),el('p','',r.branches.map(b=>b.address+' · '+b.opens+'–'+b.closes).join(' / ')))
+   results.append(line)
+  }
   let shown=0
   function batch(){
    for(const item of data.slice(shown,shown+45)){
     const r=db.shops[item.shop],box=el('div','product')
-    const info=button('',async()=>{
-     const d=$('#detail'),v=d.querySelector('div')
-     const detail=await api('info?id='+item.id)
-     v.replaceChildren(el('h2','',item.name),el('p','',detail.description),el('p','',detail.note),el('b','',r.name+' · '+money(item.price)))
-     d.showModal()
-    })
+    const info=button('',()=>details(item))
     const sub=r.name+' · '+(item.portion?item.portion+' · ':'')+(item.spiciness==='острое'?L('Острое','Ащы'):L('Неострое','Ащы емес'))
     info.append(el('span','',item.name),el('small','',sub))
     const add=button('+',()=>say('/add '+item.id,L('Добавить ','Қосу ')+item.name),'plus')
     add.setAttribute('aria-label',L('Добавить ','Қосу ')+item.name)
-    if(!r.open||!r.ready){add.disabled=true;info.append(el('small','',L('Сейчас недоступно','Қазір жабық')))}
+    if(!check(item)){add.disabled=true;info.append(el('small','',L('Сейчас недоступно','Қазір жабық')))}
     box.append(info,el('b','',money(item.price)),add);results.append(box)
    }
    shown+=45
    if(data.length>shown){const more=button(L('Показать ещё','Тағы көрсету'),()=>{more.remove();batch()},'outline');results.append(more)}
-   if(!data.length)results.append(el('p','',L('Ничего не найдено. Попробуйте другое название.','Табылмады. Басқа атауды іздеп көріңіз.')))
+   if(!data.length)results.append(el('p','',L('Ничего не найдено. Попробуйте другое название или сбросьте фильтры.','Табылмады. Басқа атауды іздеңіз немесе сүзгіні тазалаңыз.')))
   }
   batch()
  }
- search.oninput=()=>{filter=search.value;draw()};select.onchange=()=>{shop=select.value;draw()};draw()
+ search.oninput=()=>{filter=search.value;draw()};select.onchange=()=>{shop=select.value;category='';types.scrollLeft=0;draw()};draw()
 }
 const statuses=()=>({new:L('Новые','Жаңа'),working:L('В работе','Өңделуде'),ready:L('Готово','Дайын'),closed:L('Закрыто','Жабылды')})
-let lastDesk=''
+let lastDesk='',deskRequest=0,deskPending=false
 async function desk(force=true){
+ if(!force&&deskPending)return
+ deskPending=true
+ const request=++deskRequest
+ const root=$('#desk')
+ if(!root.childElementCount)root.append(el('div','panel',L('Загружаем заказы…','Жүктелуде…')))
  let data
- try{data=await api('desk')}catch{operator='';return notify(L('Нет доступа. Проверьте ключ или соединение.','Кілтті немесе байланысты тексеріңіз.'))}
- if(view!=='desk')return
+ try{data=await api('desk')}catch(e){
+  if(request!==deskRequest)return
+  if(e.message==='403')operator=''
+  lastDesk=''
+  root.replaceChildren(el('p','panel',e.message==='403'?L('Ключ не подошёл. Повторите вход.','Кілт қате. Қайта кіріңіз.'):L('Не удалось обновить заказы.','Жаңарту мүмкін болмады.')),button(L('Обновить','Жаңарту'),()=>desk(),'primary','new'))
+  return
+ }
+ finally{if(request===deskRequest)deskPending=false}
+ if(view!=='desk'||request!==deskRequest)return
  if(!force&&JSON.stringify(data)===lastDesk)return
  lastDesk=JSON.stringify(data)
  const panel=$('#desk'),grid=el('div','deskgrid'),orders=el('div'),stats=el('div'),bar=el('div','flex statusbar')
  const access=button(data.admin?L('Выйти','Шығу'):L('Вход для команды','Топ үшін кіру'),()=>{
-  if(operator){operator='';desk();return}
+  if(operator){operator='';panel.replaceChildren();desk();return}
   const dlg=$('#detail'),pass=el('input'),f=el('form','flex');pass.type='password';pass.placeholder=L('Ключ оператора','Оператор кілті');pass.required=true
   const submit=el('button','primary',L('Войти','Кіру'));submit.type='submit';f.append(pass,submit)
   f.onsubmit=e=>{e.preventDefault();operator=pass.value;pass.value='';dlg.close();desk()}
   dlg.querySelector('div').replaceChildren(f);dlg.showModal();pass.focus()
  },'outline')
  panel.replaceChildren(row(el('h2','',L('Панель оператора','Оператор панелі')),access),el('p','',data.admin?L('Все тестовые каналы','Барлық тест арналары'):L('Демо · Заказы и запросы этого браузера','Демо · Осы браузердегі тапсырыстар мен сұраныстар')),grid)
+ const metrics=el('div','metrics')
+ for(const [t,n] of [[L('Заказы','Тапсырыстар'),data.orders.filter(o=>o.kind==='order').length],[L('Нужна помощь','Көмек қажет'),data.orders.filter(o=>o.kind==='help'&&o.status!=='closed').length],[L('Новые','Жаңа'),data.orders.filter(o=>o.status==='new').length],[L('Запросы','Сұраныстар'),data.stats.filter(x=>['hit','miss'].includes(x.type)).reduce((v,x)=>v+x.hits,0)]]){
+  const box=el('div','panel');box.append(el('small','',t),el('b','',n));metrics.append(box)
+ }
+ grid.before(metrics)
  grid.append(orders,stats)
  const tabs={all:L('Все','Барлығы'),...statuses()}
  for(const [k,title] of Object.entries(tabs))bar.append(button(title+' · '+data.orders.filter(o=>k==='all'||o.status===k).length,()=>{focus=k;desk()},focus===k?'primary':'outline'))
@@ -199,7 +359,12 @@ async function desk(force=true){
   const block=el('article','panel'),sel=el('select')
   for(const [k,v] of Object.entries(statuses()))sel.add(new Option(v,k))
   sel.value=o.status;sel.setAttribute('aria-label','Статус №'+o.id)
-  sel.onchange=async()=>{await api('status',{id:o.id,status:sel.value});desk()}
+  sel.dataset.status=o.status
+  sel.onchange=async()=>{
+   sel.disabled=true
+   try{await api('status',{id:o.id,status:sel.value});desk()}
+   catch{sel.value=o.status;sel.disabled=false;notify(L('Не удалось изменить статус','Күй өзгермеді'))}
+  }
   block.append(row(el('strong','','№'+o.id+' · '+o.channel+' · '+new Date(o.created).toLocaleTimeString('ru',{timeZone:'Asia/Aqtobe',hour:'2-digit',minute:'2-digit'})),sel),el('p','',o.receipt||[o.note,...[...o.rows,...(o.proposed||[])].map(r=>db.items.find(i=>i.id===r.id)?.name)].join('\n')))
   orders.append(block)
  }
@@ -207,14 +372,23 @@ async function desk(force=true){
   const block=el('div','panel');block.append(el('h3','',title))
   const lines=data.stats.filter(s=>s.type===type).slice(0,10)
   if(!lines.length)block.append(el('small','',L('Пока нет данных','Дерек жоқ')))
-  for(const x of lines){const line=row(el('span','',x.tag),el('b','',x.hits));line.classList.add('stat');block.append(line)}
+  for(const x of lines){const line=row(el('span','',x.tag),el('b','',x.hits));const meter=el('progress');meter.max=lines[0].hits;meter.value=x.hits;meter.setAttribute('aria-label',x.tag);line.classList.add('stat');block.append(line,meter)}
   stats.append(block)
  }
 }
-setInterval(()=>{if(view==='desk'&&!document.hidden)desk(false)},6000)
+setInterval(()=>{if(db&&view==='desk'&&!document.hidden&&!$('#detail').open&&!$('#desk select:focus'))desk(false)},6000)
 async function boot(){
- try{answer=await api('state');db=await api('menu');paint();if(answer&&answer.step!=='start')show(answer)}
- catch{notify(L('Сервис недоступен. Перезагрузите страницу.','Бетті қайта жүктеңіз.'))}
+ const loader=$('#loading')
+ loader.replaceChildren(el('span','',L('Загружаем меню…','Мәзір жүктелуде…')))
+ try{
+  answer=await api('state')
+  db=await api('menu');db.byId=new Map(db.items.map(i=>[i.id,i]))
+  loader.hidden=true;paint()
+  if(answer&&(answer.step!=='start'||answer.cart?.rows.length))show(answer)
+ }catch(e){
+  console.warn('Boot:',e.name);$('main').hidden=true;$('#desk').hidden=true
+  loader.hidden=false;loader.replaceChildren(el('span','',L('Не удалось загрузить меню','Мәзір жүктелмеді')),button(L('Повторить','Қайталау'),boot,'primary','new'))
+ }
 }
 boot()
 

@@ -39,7 +39,7 @@ function eligible(i,f){
  if(f.style==='sweet')return filters.десерт(n,c)
  if(f.style==='light')return /салат|суп|боул/.test(c)
  if(f.style==='coffee')return filters.кофе(n)
- if(f.style==='asian')return /воккер|роллы|азия|японск/.test(c)||/рамен|том ям/.test(n)
+ if(f.style==='asian')return /воккер|роллы|^азия$|японск/.test(c)||/рамен|том ям/.test(n)
  if(f.style==='kazakh')return /бешбармак|куырдак|конин|казы|ет береке|манты/.test(n)
  if(f.style==='uzbek')return /плов|манты|лагман|казан кебаб/.test(n)
  if(f.style==='turkish')return /дурум|донер|пиде|кебаб/.test(n)

@@ -19,10 +19,11 @@ export function build(config=process.env,send=fetch){
  const hash=x=>createHmac('sha256',secret).update(x).digest('hex')
  const read=sid=>get('SELECT * FROM sessions WHERE sid=?',sid)
  const interpreter=createInterpreter(config,send),queues=new Map()
- const consume=async(sid,raw,ref)=>{
+ const consume=async(sid,raw,ref,ui)=>{
   const prev=get('SELECT * FROM receipts WHERE ref=?',ref)
   if(prev)return {answer:JSON.parse(prev.answer),sent:prev.sent}
   const state=JSON.parse(read(sid)?.state||'null')||empty()
+  if(ui==='kk'||ui==='ru')state.lang=ui
   const intent=await interpreter.interpret(state,raw)
   const answer=turn(state,raw,new Date(),intent)
   if(intent)answer.event.ai='Qwen'
@@ -45,8 +46,8 @@ export function build(config=process.env,send=fetch){
    return {answer,sent:0}
   }catch(e){sql.exec('ROLLBACK');throw e}
  }
- const queuedConsume=(sid,raw,ref)=>{
-   const current=(queues.get(sid)||Promise.resolve()).catch(()=>{}).then(()=>consume(sid,raw,ref))
+ const queuedConsume=(sid,raw,ref,ui)=>{
+   const current=(queues.get(sid)||Promise.resolve()).catch(()=>{}).then(()=>consume(sid,raw,ref,ui))
    queues.set(sid,current)
    return current.finally(()=>{if(queues.get(sid)===current)queues.delete(sid)})
  }
@@ -97,7 +98,7 @@ export function build(config=process.env,send=fetch){
   try{
    const {pathname:path,searchParams:q}=new URL(req.url,'http://localhost')
    if(path==='/health')return json({ok:true,positions:menu.length,whatsapp:wa,aiConfigured:interpreter.enabled})
-   const statics={'/':'index.html','/operator':'index.html','/app.js':'app.js','/style.css':'style.css','/plov.jpg':'plov.jpg'}
+   const statics={'/':'index.html','/operator':'index.html','/app.js':'app.js','/style.css':'style.css','/plov.jpg':'plov.jpg','/cuisines.jpg':'cuisines.jpg'}
    if(Object.hasOwn(statics,path)){
     const file=statics[path],mime={js:'text/javascript',css:'text/css',html:'text/html',jpg:'image/jpeg'}[file.split('.').pop()]
     const data=readFileSync(new URL('./'+file,import.meta.url))
@@ -138,7 +139,7 @@ export function build(config=process.env,send=fetch){
     limits.set(k,(limits.get(k)||0)+1)
     if(limits.get(k)>600)return error(429)
     const ref=hash(sid+(/^[a-z0-9-]{8,60}$/i.test(data.nonce)?data.nonce:random()))
-    return json((await queuedConsume(sid,data.text,ref)).answer)
+    return json((await queuedConsume(sid,data.text,ref,data.ui)).answer)
    }
    if(path==='/api/desk'){
     const filter=admin?'':' WHERE sid=?',args=admin?[]:[sid]

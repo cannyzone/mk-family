@@ -173,3 +173,37 @@ test('Второй без риса сохраняет пиццу, бюджет �
  assert.ok(value(a.offer)<=20000);assert.equal(f.cart.length,0)
 })
 test('Rice exclusions apply to rolls with incomplete descriptions',()=>{for(const i of menu.filter(i=>/АЛЯСКА|Вулкан/.test(i.name)))assert.equal(allowed(i,{avoid:['rice']}),false)})
+import {recommend} from './recommend.mjs'
+for(const [lang,prompt] of [['ru','Азиатская кухня на двоих до 7 000 ₸, без острого'],['kk','Екі адамға азиялық ас, 7 000 ₸ дейін, ащы емес']]){
+ test('Карточки подбора и корзина · '+lang,()=>{
+  const say=chat(),a=say(prompt)
+  assert.equal(a.lang,lang)
+  assert.equal(a.cards.length,2)
+  assert.equal(a.preferences.people,2)
+  assert.equal(a.preferences.spice,false)
+  for(const card of a.cards){
+   assert.equal(card.goods,value(card.items))
+   assert.equal(card.balance,7000-card.min)
+   assert.equal(card.each,Math.round(card.min/2))
+   assert.ok(card.warning)
+  }
+  const next=say(a.buttons[1])
+  assert.deepEqual(next.cards[0].items,a.cards[1].items)
+  const basket=say(next.buttons[0]).cart
+  assert.equal(basket.goods,a.cards[1].goods)
+ })
+}
+test('Паста из смешанной категории не попадает в азиатскую подборку',()=>{
+ const result=recommend({...empty(),style:'asian',people:2},900,960)
+ assert.ok(result.opts.length)
+ for(const o of result.opts)for(const row of o.rows)assert.notEqual(byId.get(row.id).category,'Паста и Азия')
+})
+test('Баланс учитывает корзину и минимальную стоимость курьера',()=>{
+ const state={...empty(),cart:[{id:'MK001',q:1}],mode:'delivery',zone:'city',budget:16000}
+ const a=turn(state,'Плов',at())
+ const c=a.cards[0]
+ assert.equal(c.goods,value([...state.cart,...c.items]))
+ assert.equal(c.balance,state.budget-c.goods-c.fee)
+ assert.ok(c.fee>0)
+ assert.equal(c.groups.length,2)
+})
