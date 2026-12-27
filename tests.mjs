@@ -29,8 +29,10 @@ test('AI разбирает неизвестный ответ о бюджете,
    assert.match(url,/qwen3\.8-27b/);assert.match(opts.body,/budget/)
    return {ok:true,json:async()=>({result:{response:'{"budget":20000,"generic":true}'}})}
  })
- const intent=await interpreter.interpret(f,'двадцатка');assert.equal(intent.budget,20000)
- assert.equal(turn(f,'двадцатка',at(),intent).step,'spice');assert.equal(f.budget,20000)
+ for(const text of ['двадцатка','тысяч этак двадцать на всех'])assert.equal(parse(text,'budget').budget,20000)
+ const phrase='пара десятков тысяч'
+ const intent=await interpreter.interpret(f,phrase);assert.equal(intent.budget,20000)
+ assert.equal(turn(f,phrase,at(),intent).step,'spice');assert.equal(f.budget,20000)
  assert.equal(await interpreter.interpret(f,'у меня аллергия'),null)
  const failed=createInterpreter(config,async()=>({ok:false,status:429}));assert.equal(await failed.interpret(f,'сюрприз какой-нибудь'),null)
  assert.equal(turn(f,'какие есть просто',at()).step,'offer')

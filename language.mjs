@@ -54,6 +54,12 @@ export function parse(raw,expected='',lang='ru'){
  num=norm(num).split(' ').map((w,k,arr)=>w==='торт'&&arr[k+1]!=='адамга'&&arr[k+1]!=='адам'?w:numberWords[w]||w).join(' ')
  let price=num.match(/(?:^| )(\d{1,6})\s*(тыс\p{L}*|мын\p{L}*|к|k)(?: |$)/u)
  let budget=price?+price[1]*1000:undefined
+ if(expected==='budget'&&budget==null){
+   const slang=s.match(/^(?:ну |примерно |где то )?(пятерка|десятка|пятнашка|двадцатка|тридцатка|полтинник)(?: на всех)?$/)
+   const reverse=num.match(/(?:^| )(?:тысяч|мын) (?:этак |примерно |где то )?(\d{1,2})(?: |$)/)
+   if(slang)budget=1000*({пятерка:5,десятка:10,пятнашка:15,двадцатка:20,тридцатка:30,полтинник:50})[slang[1]]
+   else if(reverse)budget=1000*Number(reverse[1])
+ }
  if(budget==null){
    price=num.match(/(?:^| )(\d{3,7})(?:тенге|тг|т|тенгеге|тенгеден| |$)/)||num.match(/(?:^| )(?:бюджет|до|лимит|максимум|за) (\d{1,2})(?: |$)/)
    if(price)budget=+price[1]
