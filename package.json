@@ -1,0 +1,5 @@
+{
+  "name":"mk-family","version":"1.0.0","private":true,
+  "type":"module","engines":{"node":">=22.14 <25"},
+  "scripts":{"start":"node server.mjs","test":"node --test tests.mjs"}
+}
