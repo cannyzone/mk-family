@@ -98,7 +98,7 @@ export function build(config=process.env,send=fetch){
   try{
    const {pathname:path,searchParams:q}=new URL(req.url,'http://localhost')
    if(path==='/health')return json({ok:true,positions:menu.length,whatsapp:wa,aiConfigured:interpreter.enabled})
-   const statics={'/':'index.html','/operator':'index.html','/app.js':'app.js','/style.css':'style.css','/plov.jpg':'plov.jpg','/cuisines.jpg':'cuisines.jpg'}
+   const statics={'/':'index.html','/operator':'index.html','/app.js':'app.js','/style.css':'style.css','/burger.jpg':'burger.jpg','/plov.jpg':'plov.jpg','/cuisines.jpg':'cuisines.jpg'}
    if(Object.hasOwn(statics,path)){
     const file=statics[path],mime={js:'text/javascript',css:'text/css',html:'text/html',jpg:'image/jpeg'}[file.split('.').pop()]
     const data=readFileSync(new URL('./'+file,import.meta.url))

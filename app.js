@@ -1,6 +1,10 @@
 const $=s=>document.querySelector(s)
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;return node}
 const icons={
+ cloche:'M2 18h20M4 15a8 8 0 0 1 16 0H4ZM12 7V4m-1.5 0h3M6 21h12',
+ prev:'M14.5 6l-6 6 6 6', next:'M9.5 6l6 6-6 6',
+ heart:'M12 20 4 12C-2 5 7 0 12 7c5-7 14-2 8 5z',
+ bolt:'M14 2 4 14h7l-1 8 10-12h-7z',
  spark:'M10 4Q11 13 19 14Q11 15 10 23Q9 15 1 14Q9 13 10 4ZM19 1Q19 5 23 5Q19 5 19 9Q19 5 15 5Q19 5 19 1Z',
  chat:'M6 19l-3 2 1-5a9 9 0 1 1 4 3z M8 10h8M8 14h5',
  menu:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
@@ -31,64 +35,94 @@ async function api(path,payload){
  if(!r.ok)throw Error(String(r.status))
  return r.json()
 }
+$('#brandMark').append(icon('cloche'))
 function nav(){
  document.documentElement.lang=lang
- $('#nav').replaceChildren(...[['chat',L('Чат','Чат')],['menu',L('Меню','Мәзір')],['desk',L('Оператор','Оператор')]].map(([k,t])=>button(t,()=>go(k),k===view?'active':'',k)))
+ $('#nav').replaceChildren(...[['chat',L('AI-чат','AI-чат')],['menu',L('Меню','Мәзір')],['desk',L('Оператор','Оператор')]].map(([k,t])=>button(t,()=>go(k),k===view?'active':'',k==='chat'?'spark':k)))
+ $('#nav .active').setAttribute('aria-current','page')
  $('#language').replaceChildren(icon('globe'),lang==='kk'?'РУС':'ҚАЗ')
- $('#language').onclick=async()=>{lang=lang==='kk'?'ru':'kk';localStorage.setItem('mk-lang',lang);paint();if(msgs.childElementCount&&view==='chat')await say(L('Русский','Қазақша'))}
+ $('#language').onclick=async()=>{if(busy)return;lang=lang==='kk'?'ru':'kk';localStorage.setItem('mk-lang',lang);paint();if(msgs.childElementCount&&view==='chat')await say(L('Русский','Қазақша'))}
  $('#place').replaceChildren(icon('pin'),L('Актобе','Ақтөбе'))
  $('#spark').replaceChildren(icon('spark'))
  $('#language').disabled=busy
+ $('#detail .close').setAttribute('aria-label',L('Закрыть','Жабу'))
+ $('#cart').setAttribute('aria-label',L('Корзина','Себет'))
  $('#privacy').textContent=L('Демо-заказы · Не указывайте настоящие адреса и телефоны','Демо тапсырыс · Нақты мекенжай мен телефон жазбаңыз')
- input.placeholder=L('Напишите, что вам хочется…','Не жегіңіз келетінін жазыңыз…')
+ input.placeholder=L('Напишите, что вам хочется…','Не жегіңіз келеді?')
  input.setAttribute('aria-label',L('Сообщение','Хабарлама'))
  $('#send').replaceChildren(icon('send'));$('#send').setAttribute('aria-label',L('Отправить','Жіберу'))
 }
 function go(tab){
+ if(!db)return
  view=tab;closeBag();history.replaceState(null,'',tab==='desk'?'/operator':'/')
  paint()
+ window.scrollTo(0,0)
  if(view==='chat')stream.scrollTop=msgs.childElementCount?stream.scrollHeight:0
 }
 function paint(){
  nav();$('main').hidden=view==='desk';$('#desk').hidden=view!=='desk';$('#catalog').hidden=view!=='menu';$('#chat').hidden=view!=='chat'
- if(view==='desk'){desk();return}
+ if(view==='desk'){document.body.classList.remove('home');cart();desk();return}
  welcome();cart();context()
  if(view==='menu')catalog()
 }
 const photo=j=>el('span','photo food'+j)
 const cuisine=j=>L(['Турецкая кухня','Паназиатская кухня','Халал-фастфуд','Кафе-пекарня','Восточная кухня','Семейная кухня','Казахская кухня','Кофейня'][j],['Түрік асханасы','Паназиялық асхана','Халал фастфуд','Наубайхана','Шығыс асханасы','Отбасылық асхана','Қазақ асханасы','Кофехана'][j])
 function openMenu(j='',term=''){onlyOpen=mild=false;shop=String(j);filter=term;category='';go('menu')}
+function setHome(on){
+ document.body.classList.toggle('home',on)
+ $('#welcome').hidden=!on
+ if(!on&&$('#bottom').parentElement!==$('#chat'))$('#chat').append($('#bottom'))
+}
 function welcome(){
- const w=$('#welcome');w.hidden=!!msgs.childElementCount
+ const w=$('#welcome')
+ setHome(!msgs.childElementCount&&view==='chat')
  if(w.hidden)return
  const hero=el('div','hero'),intro=el('div','intro'),label=el('div','label')
- label.append(icon('spark'),L('AI-гид по ресторанам','AI мейрамхана гиді'))
- const title=el('h1');title.append(L('Что сегодня','Бүгін не'),el('br'),el('em','',L('закажем?','алайық?')))
- intro.append(label,title,el('p','',L('Подберу блюда из 8 ресторанов под ваш вкус и бюджет.','Талғамыңыз бен бюджетіңізге сай 8 мейрамханадан тағам таңдаймын.')))
- const img=el('img');img.src='/plov.jpg';img.alt=L('Плов, иллюстрация','Палау, иллюстрация')
- const link=button(L('Плов','Палау'),()=>openMenu('','плов'),'dishLink');link.append(icon('jump'))
- hero.append(img,intro,link)
+ label.append(icon('spark'),L('AI-помощник','AI-көмекші'))
+ const title=el('h1')
+ title.append(L('Что сегодня','Бүгін не'),el('br'),el('em','',L('закажем?','алайық?')))
+ const img=el('img');img.src='/burger.jpg';img.alt=L('Бургер, иллюстрация','Бургер, иллюстрация')
+ const link=button(L('Бургеры','Бургерлер'),()=>openMenu('','бургер'),'dishLink');link.append(icon('jump'))
  const starts=el('div','starters')
- for(const [j,title,sub,prompt] of [
-  [0,L('Быстрый обед','Түскі ас'),L('До 5 000 ₸','5 000 ₸ дейін'),L('Подбери обед на одного до 5 000 ₸','1 адамға 5 000 ₸ дейін түскі ас керек')],
-  [1,L('Азия на двоих','Екі адамға азиялық ас'),L('Без острого','Ащы емес'),L('Азиатская кухня на двоих до 7 000 ₸, без острого','Екі адамға азиялық ас, 7 000 ₸ дейін, ащы емес')],
-  [8,L('На компанию','Бірге түстену'),L('12 человек','12 адам'),L('Нас 12, офисный обед до 40 000 ₸','12 адамға түскі ас, 40 000 ₸ дейін')]]){
-   const b=button('',()=>say(prompt),'start'),desc=el('span','',title)
-   desc.append(el('small','',sub));b.append(photo(j),desc,icon('jump','jump'));starts.append(b)
+ for(const [ico,title,prompt] of [
+  ['bolt',L('Обед до 5 000 ₸','Түскі ас 5 000 ₸'),L('Подбери обед на одного до 5 000 ₸','1 адамға 5 000 ₸ дейін түскі ас керек')],
+  ['heart',L('Азия на двоих','Азия, 2 адам'),L('Азиатская кухня на двоих до 7 000 ₸, без острого','Екі адамға азиялық ас, 7 000 ₸ дейін, ащы емес')],
+  ['group',L('На 12 человек','12 адамға'),L('Нас 12, офисный обед до 40 000 ₸','12 адамға түскі ас, 40 000 ₸ дейін')]]){
+   const starter=button(title,()=>say(prompt),'start',ico)
+   starter.title=prompt
+   starts.append(starter)
  }
- const ideas=row(el('h3','',L('Идеи для заказа','Ұсыныстар')),button(L('Все рестораны','Барлық мейрамханалар'),()=>openMenu(),'more','menu'))
- const quick=el('div','rail quick')
- for(const [j,t] of [[6,L('Казахская','Қазақша')],[4,L('Восточная','Шығыс')],[0,L('Турецкая','Түрік')],[1,L('Паназиатская','Паназиялық')],[3,L('Выпечка','Нан өнімдері')],[7,L('Кофе','Кофе')]]){
-  quick.append(button(t,()=>openMenu(j),'pill'))
- }
- w.replaceChildren(hero,ideas,starts,quick)
+ intro.append(label,title,el('p','',L('Подберу блюда из 8 ресторанов под ваш вкус и бюджет.','Талғамыңыз бен бюджетіңізге сай 8 мейрамханадан тағам таңдаймын.')),$('#bottom'),starts)
+ hero.append(img,intro,link)
+ const list=el('div','places'),controls=el('div','flex')
+ const section=row(el('h2','',L('Рестораны','Мейрамханалар')),controls)
+ section.classList.add('placesTitle')
+ for(const j of [4,1,0,3,5,6,7,2])list.append(restaurantTile(j,()=>openMenu(j)))
+ const arrows=[-1,1].map((dir,i)=>{
+  const key=i?'next':'prev'
+  const arrow=button('',()=>list.scrollBy({left:dir*(list.children[1].offsetLeft-list.children[0].offsetLeft),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}),'arrow',key)
+  arrow.setAttribute('aria-label',i?L('Следующий ресторан','Келесі мейрамхана'):L('Предыдущий ресторан','Алдыңғы мейрамхана'))
+  controls.append(arrow)
+  return arrow
+ })
+ const update=()=>{arrows[0].disabled=list.scrollLeft<2;arrows[1].disabled=list.scrollLeft+list.clientWidth>=list.scrollWidth-2}
+ list.onscroll=update
+ w.replaceChildren(hero,section,list,el('small','demo',intro.querySelector('#privacy').textContent))
+ requestAnimationFrame(update)
+}
+function restaurantTile(j,open){
+ const b=button('',open,'restaurant'),d=el('span','restaurantName',db.shops[j].name)
+ d.append(el('small','',cuisine(j)))
+ const jump=el('span','tileJump');jump.append(icon('jump'))
+ b.append(photo(j),d,jump)
+ return b
 }
 function bubble(text,mine=false){
  const m=el('div','message'+(mine?' mine':''))
- if(!mine)m.append(el('span','avatar','mk'))
+ if(!mine){const avatar=el('span','avatar');avatar.append(icon('spark'));m.append(avatar)}
  const content=el('div','bubble',text)
  m.append(content);msgs.append(m)
- $('#welcome').hidden=true
+ setHome(false)
  return content
 }
 function context(){
@@ -100,7 +134,8 @@ function context(){
   const group=stage<4?0:stage-3
   ;[L('Получение','Алу'),L('Время','Уақыт'),L('Оплата','Төлем'),L('Проверка','Тексеру')].forEach((t,j)=>{
    const item=el('span',group===j?'current':group>j?'passed':'')
-   item.append(el('b','',group>j?'✓':j+1),t);rail.append(item)
+   item.setAttribute('aria-label',t)
+   item.append(el('b','',group>j?'✓':j+1),el('span','stepName',t));rail.append(item)
   })
   rail.classList.add('steps')
   if(group)requestAnimationFrame(()=>{rail.scrollLeft=rail.children[Math.min(3,group)].offsetLeft-rail.offsetLeft-35})
@@ -120,7 +155,7 @@ function cards(reply){
  const box=bubble(''),grid=el('div','picks'),pair=reply.cards.length>1
  box.className='suggest'
  if(reply.lead)box.append(el('p','lead',reply.lead))
- if(pair)box.append(el('h3','',K('Какой вариант вам ближе?','Қай нұсқа ұнайды?')))
+ if(pair&&!reply.lead)box.append(el('h3','',K('Какой вариант вам ближе?','Қай нұсқа ұнайды?')))
  for(const [j,c] of reply.cards.entries()){
   const card=el('article','pick')
   for(const shopId of new Set(c.items.map(r=>db.byId.get(r.id).shop))){
@@ -158,7 +193,7 @@ function show(reply){
  if(reply.step==='done'||reply.step==='hold')choices.append(button(L('К оператору','Операторға'),()=>go('desk'),'chip'))
  context();cart()
  stream.scrollTop=stream.scrollHeight
- if(box.offsetHeight>stream.clientHeight-30)stream.scrollTop+=box.getBoundingClientRect().top-stream.getBoundingClientRect().top-12
+ if(box.offsetHeight>stream.clientHeight-30&&(!rich||box.offsetHeight>stream.clientHeight+110))stream.scrollTop+=box.getBoundingClientRect().top-stream.getBoundingClientRect().top-12
 }
 async function say(text,label,reset=false,retry=null){
  if(busy||!text.trim()||!db)return
@@ -177,7 +212,7 @@ async function say(text,label,reset=false,retry=null){
  try{
   const reply=await api('chat',{text,nonce,ui:lang})
   dots.parentElement.remove()
-  if(reset){msgs.replaceChildren();answer=reply;welcome();cart();context()}
+  if(reset){msgs.replaceChildren();answer=reply;welcome();cart();context();if(view==='chat')window.scrollTo(0,0)}
   else {
    show(reply)
    if(keepBag&&reply.step==='cart')$('.cartbody').scrollTop=scroll
@@ -193,16 +228,30 @@ async function say(text,label,reset=false,retry=null){
 $('#composer').onsubmit=e=>{e.preventDefault();say(input.value)}
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();say(input.value)}}
 input.oninput=()=>{input.style.height='auto';input.style.height=input.scrollHeight+'px'}
-function closeBag(){$('#shade').hidden=true;$('#cart').classList.remove('open')}
+function closeBag(){
+ const open=$('#cart').classList.contains('open')
+ $('#shade').hidden=true;$('#cart').classList.remove('open')
+ for(const node of [$('header'),$('#chat'),$('#catalog')])node.inert=false
+ if(open)$('#bag').focus({preventScroll:true})
+}
 $('#shade').onclick=closeBag
-$('#bag').onclick=()=>{if(view==='desk')go('chat');$('#shade').hidden=false;$('#cart').classList.add('open')}
+$('#bag').onclick=()=>{
+ if(!db)return
+ if(view==='desk')go('chat')
+ if(!document.body.classList.contains('home')&&innerWidth>960){$('.cartbody').scrollTop=0;$('#cart').focus();return}
+ for(const node of [$('header'),$('#chat'),$('#catalog')])node.inert=true
+ $('#shade').hidden=false;$('#cart').classList.add('open');$('#closebag').focus()
+}
+window.addEventListener('resize',()=>{if(innerWidth>960&&!document.body.classList.contains('home'))closeBag();$('.places')?.onscroll?.()})
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeBag()})
 function cart(){
  const c=answer?.cart||{rows:[]}, aside=$('#cart'),body=el('div','cartbody'),foot=el('div','cartfoot')
  const title=L('Ваш заказ','Тапсырыс')
  const close=button('×',closeBag,'close');close.id='closebag'
  const count=c.rows.reduce((n,i)=>n+i.q,0)
- $('#bag').replaceChildren(icon('bag'),String(count));$('#bag').setAttribute('aria-label',title)
+ aside.tabIndex=-1
+ close.setAttribute('aria-label',L('Закрыть корзину','Себетті жабу'))
+ $('#bag').replaceChildren(icon('bag'),el('span','bagLabel',L('Корзина','Себет')),el('span','bagNum',String(count)));$('#bag').setAttribute('aria-label',title+' · '+count)
  const top=row(el('h2','',title),el('span','counter',String(count)),close)
  top.classList.add('cartTitle');aside.replaceChildren(top,body,foot)
  if(!count){
@@ -284,11 +333,7 @@ function catalog(){
   }
   if(shop===''&&!filter&&!category&&!mild&&!onlyOpen){
    const list=el('div','restaurants')
-   db.shops.forEach((r,j)=>{
-    const b=button('',()=>{shop=select.value=String(j);types.scrollLeft=0;draw()},'restaurant')
-    const d=el('span','',r.name);d.append(el('small','',cuisine(j)))
-    b.append(photo(j),d,icon('jump'));list.append(b)
-   })
+   db.shops.forEach((r,j)=>list.append(restaurantTile(j,()=>{shop=select.value=String(j);types.scrollLeft=0;draw()})))
    results.append(list,el('small','caption',L('Иллюстрации кухонь · Выберите ресторан или блюдо','Асхана суреттері · Мейрамхана немесе тағам таңдаңыз')))
   }
   if(shop!==''){
@@ -347,7 +392,7 @@ async function desk(force=true){
  panel.replaceChildren(row(el('h2','',L('Панель оператора','Оператор панелі')),access),el('p','',data.admin?L('Все тестовые каналы','Барлық тест арналары'):L('Демо · Заказы и запросы этого браузера','Демо · Осы браузердегі тапсырыстар мен сұраныстар')),grid)
  const metrics=el('div','metrics')
  for(const [t,n] of [[L('Заказы','Тапсырыстар'),data.orders.filter(o=>o.kind==='order').length],[L('Нужна помощь','Көмек қажет'),data.orders.filter(o=>o.kind==='help'&&o.status!=='closed').length],[L('Новые','Жаңа'),data.orders.filter(o=>o.status==='new').length],[L('Запросы','Сұраныстар'),data.stats.filter(x=>['hit','miss'].includes(x.type)).reduce((v,x)=>v+x.hits,0)]]){
-  const box=el('div','panel');box.append(el('small','',t),el('b','',n));metrics.append(box)
+  const box=el('div','panel');box.append(icon(['bag','chat','clock','spark'][metrics.childElementCount]),el('small','',t),el('b','',n));metrics.append(box)
  }
  grid.before(metrics)
  grid.append(orders,stats)
