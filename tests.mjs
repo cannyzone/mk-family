@@ -7,6 +7,66 @@ import {byId,menu,value,available,shops,totals,cover,clock,nextSlot,allowed} fro
 import {parse} from './language.mjs'
 import {build} from './server.mjs'
 import {createInterpreter,validatedIntent} from './intelligence.mjs'
+test('Кухни и рестораны, затем поиск только в выбранном заведении',()=>{
+ const say=chat()
+ assert.equal(say('Какие у вас есть кухни и рестораны?').buttons.length,shops.length)
+ assert.deepEqual(say('Где есть казахская кухня?').buttons,['Sarqyt'])
+ assert.match(say('Что у них есть?').msg,/Sarqyt/)
+ assert.ok(say('Какие там супы?').buttons.every(t=>t.includes('Sarqyt')))
+ const next=say('а в Wok Point?')
+ assert.ok(next.buttons.length&&next.buttons.every(t=>t.includes('Wok Point')))
+ assert.match(say('А где он находится?').msg,/Keruen City/)
+ assert.doesNotMatch(say('до скольки работает?').msg,/Friday/)
+})
+test('Часы, профиль, отсутствие блюда и поиск по сети',()=>{
+ const say=chat('08:00')
+ assert.doesNotMatch(say('Какие рестораны сейчас открыты?').msg,/Friday/)
+ assert.match(say('Расскажи про Friday').msg,/халал/)
+ assert.match(say('А у них есть пицца?').msg,/не нашёл/)
+ assert.match(say('Где еще есть пицца?').msg,/Маргарита/)
+})
+test('Уточнения о пицце сохраняют тип блюда',()=>{
+ const say=chat()
+ say('Хочу пиццу')
+ for(const t of ['а есть с курицей?', 'а без курицы?']){
+  const a=say(t)
+  assert.ok(a.buttons.length&&a.buttons.every(b=>/пицц/i.test(b)))
+ }
+ assert.match(say('А что в первой?').msg,/пицц/i)
+ assert.match(say('Сколько стоит вторая?').msg,/₸/)
+ assert.equal(say('беру вторую').step,'offer')
+})
+test('Сравнение цен и выбор словами',()=>{
+ const say=chat()
+ say('есть наггетсы?')
+ assert.match(say('а в каком ресторане дешевле?').msg,/500/)
+ assert.equal(say('беру первый').step,'offer')
+ assert.match(say('сколько весит?').msg,/200 г/)
+ assert.match(say('сколько он стоит?').msg,/1\s690/)
+})
+test('Повторный подбор без анкеты, изменение компании и снятие запрета',()=>{
+ const say=chat()
+ const ids=['что предложишь?','другой вариант','а еще?'].map(t=>say(t).offer[0].id)
+ assert.equal(new Set(ids).size,3)
+ assert.equal(say('2').preferences.people,2)
+ say('8к')
+ assert.ok(say('без мяса').preferences.avoid.includes('meat'))
+ assert.ok(!say('ладно можно мясо').preferences.avoid.includes('meat'))
+ const a=say('а теперь на 3')
+ assert.equal(a.preferences.people,3)
+ assert.equal(a.preferences.budget,8000)
+ assert.equal(a.step,'offer')
+})
+test('Состав уточняется по меню, адрес относится ко второму набору',()=>{
+ const say=chat()
+ say('Хочу пиццу')
+ const a=say('а есть с грибами?')
+ assert.ok(a.buttons.some(t=>/гриб/i.test(t)))
+ const pair=chat()
+ const b=pair('на двоих до 10к')
+ const shop=byId.get(b.cards[1].items[0].id).restaurant
+ assert.ok(pair('где находится второй ресторан?').msg.includes(shop))
+})
 const at=(t='15:00')=>new Date('2026-12-27T'+t+':00+05:00')
 const chat=(t='15:00')=>{const state=empty();return text=>turn(state,text,at(t))}
 test('Контекст количества, бюджета и свободного выбора',()=>{

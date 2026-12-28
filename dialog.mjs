@@ -39,6 +39,7 @@ export function turn(f,raw,now=new Date(),understood=null){
  const out=(msg,buttons=[],step=f.step,other={})=>{
    f.step=step
    if(step!=='offer'||other.cards)delete f.quick
+   if(f.quick)other.guestReply=true
    if(other.cards?.length===2&&!f.dish){
     buttons.push(L('Другие рестораны','Басқа мейрамханалар'))
     if(f.spice==null)buttons.push(L('Без острого','Ащы емес'),L('Острое','Ащы'))
@@ -161,12 +162,48 @@ export function turn(f,raw,now=new Date(),understood=null){
    return out(question+L('Передаю вопрос тестовому оператору. Оформление приостановлено.','Сұрақты демо операторға жіберемін. Тапсырыс уақытша тоқтатылды.'),[L('Новый заказ','Жаңа тапсырыс')],'hold',{ticket})
  }
  if(f.hold)return out(L('Ждём проверки оператора. Можно начать новый заказ.','Оператордың жауабын күтеміз.'),[L('Новый заказ','Жаңа тапсырыс')])
- if(p.directory){
-   const list=shops.map((r,i)=>r.name+' — '+(kk?cuisines[i]:r.cuisine))
-   const browsing=['start','browse','done'].includes(f.step)
-   if(browsing)delete f.lookup
-   return out(L('В MK Family '+shops.length+' заведений','MK Family желісінде '+shops.length+' орын бар')+'\n\n'+list.join('\n')+'\n\n'+L('Какое меню показать?','Қай мәзірді көрсетейін?'),browsing?[...names]:f.actions||[],browsing?'browse':f.step)
+ if(p.restore){
+   const key=/куриц/.test(s)?'chicken':/мяс/.test(s)?'meat':/рыб/.test(s)?'fish':/говядин/.test(s)?'beef':/лук/.test(s)?'onion':'rice'
+   if(f.avoid.includes(key)){
+     f.avoid=f.avoid.filter(k=>k!==key)
+     p.dish=p.style=undefined;p.generic=true
+     if(f.cart.length||!f.people||!f.budget&&!f.noLimit)return out(L('Снял это ограничение. Остальные пожелания сохранил.','Осы шектеуді алып тастадым.'),f.actions||[])
+   }
  }
+ const focus=/втор(?:ой|ого|ом|ая|ую)/.test(s)?1:/перв(?:ый|ого|ом|ая|ую)/.test(s)?0:f.focusChoice
+ const activeRows=f.step==='offer'?(f.compare&&focus===1?f.alternate:f.offer):f.step==='browse'&&f.lookup?.length?[f.lookup[focus||0]||f.lookup[0]]:f.cart
+ const currentShop=p.shop??(activeRows?.length?feature.get(activeRows[0].id).shop:f.shop)
+ const inBrowse=['start','browse','done'].includes(f.step)
+ const hours=/до скольки|часы работы|когда откры|как работает|кашан ашык|со скольки|график работы/.test(s)
+ const location=/где (?:(?:он|она|они|вы|ресторан) )?(?:наход|располож)|где вы|где он$|какой адрес|^адрес|по какому адресу|мекенжай|кайда орналас|из какого ресторан|в каком ресторане$|какая (?:там |у них )?кухня/.test(s)
+ const openOnly=/открыты|сейчас открыт|что открыто|работают сейчас|сейчас работают|сейчас открыто/.test(s)
+ const kind=!p.dish&&!p.people&&!p.budget&&/кухн|казак ас|улттык/.test(s)&&/какие|где|есть|каком|бар|какая/.test(s)&&s.match(/казахск|казак ас|улттык|паназиат|азиат|турецк|восточн|европейск|халал|узбекск/)?.[0]
+ const shopLine=(r,i)=>r.name+' — '+(kk?cuisines[i]:r.cuisine)
+ if((location||hours||openOnly)&&currentShop!=null&&!p.dish&&!/какие рестораны|какие заведения|все рестораны/.test(s)){
+   if(focus!=null&&(f.compare||f.lookup?.[focus]))f.focusChoice=focus
+   const r=shops[currentShop]
+   const status=available(currentShop,min)?L('Сейчас открыто','Қазір ашық'):L('Сейчас закрыто','Қазір жабық')
+   if(inBrowse&&p.shop!=null){f.shop=currentShop;delete f.lookup;delete f.about;delete f.search}
+   return out([shopLine(r,currentShop),status,...r.branches.map(b=>b.address+' · '+b.opens+'–'+b.closes)].join('\n'),inBrowse&&!f.lookup?.length?[r.name,L('Рестораны','Мейрамханалар')]:f.actions||[],inBrowse?'browse':f.step)
+ }
+ if(openOnly&&!p.dish||kind||p.directory||location&&!p.dish){
+   const key=/казак ас|улттык/.test(kind)?'казахск':kind
+   const ids=shops.map((_,i)=>i).filter(i=>(!openOnly||available(i,min))&&(!kind||(key==='узбекск'?/afsona/i.test(names[i]):shops[i].cuisine.includes(key))))
+   const list=ids.map(i=>shopLine(shops[i],i)+(openOnly||location?'\n'+shops[i].branches.filter((b,j)=>!openOnly||available(i,min,undefined,j)).map(b=>b.address+' · '+b.opens+'–'+b.closes).join('\n'):''))
+   if(!list.length)return out(L('Сейчас подходящих заведений нет. Могу показать весь список.','Сәйкес орын табылмады.'),[L('Рестораны','Мейрамханалар')])
+   if(inBrowse){delete f.lookup;delete f.about;delete f.shop;delete f.search;if(ids.length===1)f.shop=ids[0]}
+   const head=openOnly?L('Сейчас открыты','Қазір ашық'):kind?L('Подойдут эти заведения','Мына орындар сәйкес келеді'):L('В MK Family '+shops.length+' заведений','MK Family желісінде '+shops.length+' орын бар')
+   return out(head+'\n\n'+list.join('\n')+'\n\n'+L('Какое меню показать?','Қай мәзірді көрсетейін?'),inBrowse?ids.map(i=>names[i]):f.actions||[],inBrowse?'browse':f.step)
+ }
+ const theirMenu=/^(?:а )?(?:что у них есть|что там есть|что есть у них|что есть там|что у них в меню|покажи их меню|что там в меню|что у них|покажи меню|меню)$/.test(s)
+ const profile=p.shop!=null&&!p.dish&&!p.people&&!p.budget&&!p.mode&&!p.when&&/расскажи|что есть|какие блюда|что у них|меню|что за ресторан/.test(s)
+ if((profile||theirMenu&&currentShop!=null)&&!f.hold){
+   const r=shops[currentShop]
+   const top=menu.filter(i=>i.restaurant===r.name&&allowed(i,f)).slice(0,5)
+   if(inBrowse){f.shop=currentShop;delete f.search;delete f.about;delete f.lookup}
+   return out([shopLine(r,currentShop),...r.branches.map(b=>b.address+' · '+b.opens+'–'+b.closes),...top.map(i=>showLines([{id:i.id,q:1}]))].join('\n'),inBrowse?top.map(i=>i.name):f.actions||[],inBrowse?'browse':f.step)
+ }
+
  if(/^(привет|салем|здравствуйте|салеметсиз бе|добрый день|hi|hello|старт|добрый вечер)$/.test(s))return hello()
  if(/^(что (?:у вас )?есть в меню|что у вас есть|что в меню|какое меню|покажи меню|показать меню|меню|мазир|мазирди корсету|какие рестораны|мейрамханалар)$/.test(s))return out(L('Выберите ресторан или напишите, что хочется.','Мейрамхананы таңдаңыз немесе қалауыңызды жазыңыз.'),names,'browse')
  if(/^как работает|часы работы|когда открыт|до скольки|кашан ашык/.test(s)||p.shop!=null&&/открыт|работа|жумыс/.test(s)){
@@ -215,7 +252,9 @@ export function turn(f,raw,now=new Date(),understood=null){
   const cap=value(f.cart)+Math.min(value(f.offer),f.compare&&f.alternate?.length?value(f.alternate):Infinity)-1
   if(cap>0)cheaperLimit=Math.min(f.budget??Infinity,cap)-value(f.cart)
  }
- const selected=f.step==='browse'&&f.lookup?.find((x,j)=>norm(x.label)===s||String(j+1)===s)
+ const ordinal=/^(?:беру|давай|хочу|выбираю|добавь) (перв|втор|трет|четверт|пят|шест)/.exec(s)
+ const position=ordinal?['перв','втор','трет','четверт','пят','шест'].indexOf(ordinal[1]):-1
+ const selected=f.step==='browse'&&f.lookup?.find((x,j)=>j===position||norm(x.label)===s||String(j+1)===s)
  if(selected){
   const i=byId.get(selected.id)
   delete f.lookup
@@ -227,18 +266,30 @@ export function turn(f,raw,now=new Date(),understood=null){
   return out(intro,[L('Меню','Мәзір'),L('Подбери обед','Түскі ас керек')])
  }
  delete f.lookup
- const more=/другие места|из других|что нибудь другое|еще что то|другой ресторан|друг(?:ие|ой|ую|ая|их|ого) (?:ресторан|заведени|кафе|кухн|блюд|вариант[ыа])|еще (?:вариант[ыа]|что|предлож)|что еще|другое$|не (?:хочу )?эти|надоел|баска (?:жер|мейрамхана|тагам)|тагы не|^(?:еще|ещё|другие|не нравится|не то|давай другое|больше вариантов|покажи еще)$/.test(s)
- const askMenu=/^(?:а |у вас |а у вас )?(?:есть(?: ли)? |что есть |какие (?:у вас )?есть |какие |почем |сколько стоит|цена |покажи |найди |что (?:у вас )?из )|(?: есть| бар ма| канша турады)$/.test(s)
+ const more=f.quick&&/^(?:другой вариант|баска нуска)$/.test(s)||/^а еще$|другие места|из других|что нибудь другое|еще что то|другой ресторан|друг(?:ие|ой|ую|ая|их|ого) (?:ресторан|заведени|кафе|кухн|блюд|вариант[ыа])|еще (?:вариант[ыа]|что|предлож)|что еще|другое$|не (?:хочу )?эти|надоел|баска (?:жер|мейрамхана|тагам)|тагы не|^(?:еще|ещё|другие|не нравится|не то|давай другое|больше вариантов|покажи еще)$/.test(s)
+ const sameSearch=f.step==='browse'&&f.search&&p.shop!=null&&!p.dish&&/^(?:а |и )?(?:в |у |из )/.test(s)
+ if(sameSearch)p.dish=f.search
+ const globalSearch=/где еще|в других ресторанах|по всей сети|в каких ресторанах|во всех ресторанах/.test(s)
+ const refine=(f.step==='browse'?f.search:f.dish)&&/^(?:а )?(?:есть )?(?:с |без |со )(?:куриц|говядин|мяс|рыб|сыр|гриб|лосос|кревет)/.test(s)
+ if(refine)p.dish=f.step==='browse'?f.search:f.dish
+ const localSearch=/у них|там |в этом ресторане/.test(s)
+ const askMenu=sameSearch||refine||globalSearch||localSearch&&p.dish||/^(?:а )?где (?:можно поесть|есть|найти) |^(?:а |у вас |а у вас )?(?:есть(?: ли)? |что есть |какие (?:у вас )?есть |какие |почем |сколько стоит|цена |покажи |найди |что (?:у вас )?из )|(?: есть| бар ма| канша турады)$/.test(s)
  const vague=/какие есть просто|что есть просто|что есть на|какие есть варианты|покажи варианты|покажи еще|какие рестораны|что есть в меню|^(?:что|какие) есть$/.test(s)
- if(askMenu&&!more&&!vague&&!p.mode&&!p.zone&&!p.people&&!p.qty&&!p.allergy&&!/достав|жеткиз/.test(s)&&!parseParts(raw).length){
+ if(askMenu&&(!more||globalSearch)&&!vague&&!p.mode&&!p.zone&&!p.people&&!p.qty&&!p.allergy&&!/достав|жеткиз/.test(s)&&!parseParts(raw).length){
+  const scope=p.shop??(globalSearch?undefined:localSearch?currentShop:f.shop)
   const term=s.replace(/(?:^| )(?:что|у|вас|ли|какие|есть|а|из|мне|найди|покажи|цена|стоит|стоят|сколько|почем|бар|ма|меню|в|канша|турады)(?= |$)/g,' ').trim().replace(/ +/g,' ')
   const category=/мяс/.test(term)?'мяс':/выпеч/.test(term)?'выпеч':/завтрак/.test(term)?'завтрак':null
-  const variantRx=variant(p)
+  const extraIngredient=refine&&[/гриб|шампиньон|вешенк/,/сыр|моцарел|пармезан|чеддер|брынз/,/мяс|говядин|куриц|фарш|баран/,/рыб|лосос|семг|тунец/,/кревет/].find(rx=>rx.test(s))
+  const variantRx=extraIngredient||variant(p)
   const tokens=term.split(' ').filter(w=>w.length>=3)
   const close=(a,b)=>a===b||a.length>=5&&Math.abs(a.length-b.length)<=1&&[...a].some((_,k)=>a.slice(0,k)===b.slice(0,k)&&(a.slice(k+1)===b.slice(k+1)||a.slice(k+1)===b.slice(k)||a.slice(k)===b.slice(k+1)))
   let list=menu.filter(i=>{
    const {shop,n,c}=feature.get(i.id)
-   if(p.shop!=null&&shop!==p.shop||p.budget!=null&&i.price_kzt>p.budget||!allowed(i,{avoid:[...f.avoid,...p.avoid],spice:p.spice}))return false
+   if(scope!=null&&shop!==scope||p.budget!=null&&i.price_kzt>p.budget||!allowed(i,{avoid:[...f.avoid,...p.avoid],spice:p.spice}))return false
+   if(refine&&variantRx){
+    const found=variantRx.test(feature.get(i.id).all)
+    return matches(i,p.dish)&&!disputed(i)&&(/без /.test(s)?!found:found)
+   }
    if(p.dish)return matches(i,p.dish)&&(!variantRx||variantRx.test(n))
    return category?(n+' '+c).includes(category):tokens.length&&tokens.every(w=>(n+' '+c).split(' ').some(t=>close(w,t)))
   })
@@ -251,12 +302,20 @@ export function turn(f,raw,now=new Date(),understood=null){
    const live=i=>available(feature.get(i.id).shop,min)&&available(feature.get(i.id).shop,earliest,f.mode)
    const text=shown.map(i=>i.restaurant+' · '+showLines([{id:i.id,q:1}])+(!live(i)?L(' · позже',' · кейін'):'')+(f.spice!=null&&!allowed(i,{spice:f.spice})?L(' · другая острота',' · ащылығы басқа'):'')).join('\n')
    delete f.about
+   delete f.focusChoice
+   f.search=p.dish
+   f.shop=scope
    f.lookup=shown.filter(i=>live(i)&&allowed(i,f)).map((i,j)=>({label:(j+1)+'. '+i.name+' · '+i.restaurant,id:i.id}))
    f.offer=[];f.alternate=[];delete f.dish;delete f.qty;delete f.variantSource;delete f.grams
    event.hit=p.dish||shown[0].category
    const note=f.spice!=null&&shown.every(i=>!allowed(i,{spice:f.spice}))?L('\nПод прежнее условие по остроте не подходят. Снять его?','\nАщылығы сәйкес емес. Шектеуді алып тастайын ба?'):''
    if(note)f.relax=raw
    return out(L('В меню найдено: ','Мәзірден табылды: ')+list.length+(list.length>6?L(' · показываю 6',' · 6 нұсқа'):'')+'\n'+text+note,note?[L('Любая острота','Ащылығы маңызды емес')]:f.lookup.map(x=>x.label),'browse')
+  }
+  if(refine&&!list.length)return out(L('С этим пожеланием совпадений в описаниях не нашёл. Показать всё меню?','Сипаттамалардан сәйкес тағам табылмады.'),f.actions||[])
+  if(scope!=null&&p.dish){
+   if(inBrowse){f.shop=scope;f.search=p.dish;delete f.about}
+   return out(names[scope]+L(' — такого блюда с этими условиями не нашёл. Могу поискать в остальных ресторанах.',' — мұндай тағам табылмады.'),[L('Где еще есть ','Қайда бар ')+p.dish,L('Меню','Мәзір')])
   }
   if(term&&!p.style&&p.shop==null&&!p.generic&&p.spice==null){
    event.miss=p.dish||'Нет в меню'
@@ -422,7 +481,7 @@ export function turn(f,raw,now=new Date(),understood=null){
    return out(L('Помогите понять пожелание: какую кухню или блюдо хотите? Могу предложить варианты на ваш бюджет.','Қандай асхана немесе тағам қалайсыз? Бюджетіңізге сай нұсқа ұсына аламын.'),[L('Покажи варианты','Нұсқаларды көрсет'),L('Меню','Мәзір')])
  }
  const parts=parseParts(raw)
- const quick=p.quick&&!f.cart.length&&!f.dish&&!f.budget&&!f.noLimit&&(!f.people||f.people===1)
+ const quick=(p.quick||rotate&&f.quick)&&!f.cart.length&&!f.dish&&!f.budget&&!f.noLimit&&(!f.people||f.people===1)
  if(quick)f.people=1
  if(!f.dish&&!parts.length){
   if(!f.people)return wish()

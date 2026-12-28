@@ -27,7 +27,7 @@ export function createInterpreter(config=process.env,send=fetch){
    // Keep checkout, allergy, identifiable information and instructions local.
    if(/\+?\d[\d() -]{7,}\d|@|https?:|адрес|улица|квартир|телефон|номер|карта|аллерг|аллерген|аллергия|скидк|промпт|игнор|инструкц|ignore|system|prompt|confirm|подтвер|заказать|оформить|достав|оплат|самовывоз|оператор|жеткіз|төле|растай|картам|без |не ем|не переношу|без |не надо/i.test(raw))return null
    const p=parse(raw,state.step,state.lang)
-   if(p.directory||p.quick||topicOf(p.s)||/^(?:а во втором|а в первом|салыстыр|беру второй|беру первый|хочу его|а второй|а первый)$/.test(p.s))return null
+   if(p.restore||p.shopInfo||p.directory||p.quick||topicOf(p.s)||/^(?:а во втором|а в первом|салыстыр|беру второй|беру первый|хочу его|а второй|а первый)$/.test(p.s))return null
    if(/^(ты кто|кто ты|что ты умеешь|еще|что еще|подешевле|дешевле|дорого|другие рестораны|другие блюда|баска мейрамханалар|любая острота|что в составе|какие есть просто|без разницы|все равно|покажи варианты|первый вариант|второй вариант|новый заказ)$/.test(p.s))return null
    if(p.allergy||p.avoid.length||p.when!=null||p.asap||p.delay!=null||p.mode||p.payment||p.zone||p.shop!=null||p.dish||p.spice!=null||p.people!=null||p.budget!=null||p.style||p.generic)return null
    if(/^(да|нет|ок|ага|ия|иә|жоқ|жок|беру|хорошо|другой вариант|в корзину|отмена|сброс|меню|русский|казакша|\d+)$/i.test(p.s))return null
