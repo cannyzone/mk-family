@@ -76,10 +76,10 @@ export function build(config=process.env,send=fetch){
     inflight.add(ref)
     try{
      const state=JSON.parse(read(sid)?.last||'null')
-     const choice=/^[1-9]$/.test(m.text.body)&&state?.step!=='people'?state?.buttons[Number(m.text.body)-1]:null
+     const choice=/^[1-9]$/.test(m.text.body)&&state?.step!=='people'&&!state?.followup?state?.buttons[Number(m.text.body)-1]:null
      const {answer,sent}=await queuedConsume(sid,choice||m.text.body,ref)
      if(sent)continue
-     const choices=answer.step==='people'?'':answer.buttons.map((b,i)=>'\n'+(i+1)+'. '+b).join('')
+     const choices=answer.step==='people'||answer.followup?'':answer.buttons.map((b,i)=>'\n'+(i+1)+'. '+b).join('')
      const url='https://graph.facebook.com/'+(config.WA_VERSION||'v27.0')+'/'+config.WA_PHONE_ID+'/messages'
      const resp=await send(url,{method:'POST',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+config.WA_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:m.from,type:'text',text:{body:(answer.msg+'\n'+choices).trim().slice(0,4050)}})})
      if(!resp.ok)return 502

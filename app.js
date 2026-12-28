@@ -182,6 +182,7 @@ function cards(reply){
   card.append(sums,button(reply.buttons[j],()=>say(reply.buttons[j]),'primary selectPick',pair?'jump':'bag'));grid.append(card)
  }
  box.append(grid)
+ if(reply.followup)box.append(el('p','lead',reply.followup))
  return box
 }
 function show(reply){

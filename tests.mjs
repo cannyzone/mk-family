@@ -373,3 +373,33 @@ test('На вопрос о составе при подтверждении не
  assert.equal(say('Подтверждаю').ticket.kind,'order')
 })
 
+
+test('Справочник и короткие рекомендации обходят внешнюю модель',async()=>{
+ const ai=createInterpreter({CF_AI_TOKEN:'test',CF_ACCOUNT_ID:'a'.repeat(32)},async()=>{calls++})
+ let calls=0
+ for(const t of ['какие кухни имеются?', 'какие у вас есть рестораны?', 'список заведений','Қандай мейрамханалар бар?', 'что предложишь?', 'Не ұсынасың?']){
+  const f=empty()
+  await ai.interpret(f,t)
+  const a=turn(f,t,at())
+  if(a.followup)assert.equal(a.cards.length,1)
+  else for(const r of shops)assert.ok(a.msg.includes(r.name))
+ }
+ assert.equal(calls,0)
+})
+test('Сразу одна порция, затем число гостей и бюджет',()=>{
+ for(const t of ['15:00','01:00']){
+  const say=chat(t),a=say('Что предложишь?')
+  assert.equal(a.cards.length,1)
+  assert.equal(a.offer[0].q,1)
+  assert.ok(a.followup&&a.msg.endsWith(a.followup))
+  if(t==='01:00')assert.match(a.lead,/Сейчас заказать/)
+  assert.equal(say('2').preferences.people,2)
+ }
+ for(const t of ['2, 10000','на двоих до 10 000 ₸']){
+  const say=chat();say('что посоветуешь?')
+  const a=say(t)
+  assert.equal(a.preferences.people,2)
+  assert.equal(a.preferences.budget,10000)
+  assert.equal(a.step,'offer')
+ }
+})
